@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import chatSocket from "@/lib/axios/chatSocket";
+import { formatHelpdeskTimestamp } from "@/lib/utils/chat/helpdeskTime.mjs";
 import { useChat } from "@/services/context/ChatContext";
 import { getChatThemeBackgroundStyle, isChatThemeCustom } from "@/lib/utils/chat/chatTheme";
 import {
@@ -18,10 +19,6 @@ import {
 const PAGE_SIZE = 75;
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const CHAT_TIME = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric",
-  hour: "numeric", minute: "2-digit", hour12: true,
-});
 const PH_DAY = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
 });
@@ -31,10 +28,7 @@ const sortMessages = (items) => [...items].sort((a, b) => toId(a) - toId(b));
 const mergeMessages = (prior, incoming) => sortMessages(Array.from(
   new Map([...prior, ...incoming].filter((message) => toId(message) > 0).map((message) => [toId(message), message])).values(),
 ));
-const formatChatDate = (date) => {
-  const timestamp = new Date(date);
-  return Number.isFinite(timestamp.getTime()) ? CHAT_TIME.format(timestamp) : "";
-};
+const formatChatDate = (date) => formatHelpdeskTimestamp(date, "");
 const getDay = (date) => {
   const timestamp = new Date(date);
   return Number.isFinite(timestamp.getTime()) ? PH_DAY.format(timestamp) : "";
