@@ -13,6 +13,11 @@ import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { shouldShowHelpdeskInSibsChat } from "@/lib/utils/chat/chatHelpdeskVisibility";
 import {
+  getLiveHelpdeskAssignee,
+  getHelpdeskAssignmentRevision,
+  canUseHelpdeskTicketDetails,
+} from "@/lib/utils/chat/chatHelpdeskAssignment";
+import {
   ArrowLeft,
   ArrowRight,
   Check,
@@ -3230,6 +3235,9 @@ export default function SiBSChat({
   const [dutyRosterExpanded, setDutyRosterExpanded] = useState(false);
   const activeHelpdeskId = open && activeConversation?.isHelpdesk
     ? Number(activeConversation.id || 0) : 0;
+  // Assignment can change while caseCode and caseStatus remain unchanged.
+  // Follow the live DB-backed conversation snapshot, not a cached ticket modal.
+  const helpdeskAssignmentRevision = getHelpdeskAssignmentRevision(activeConversation);
   // Ticket details are separate from the conversation; load the real assignee
   // before enabling status actions. A visible participant is not necessarily
   // authorized to resolve the case.
@@ -3271,7 +3279,7 @@ export default function SiBSChat({
         if (active) setHelpdeskStatusLoading(false);
       });
     return () => { active = false; controller.abort(); };
-  }, [activeHelpdeskId, activeConversation?.caseCode, activeConversation?.caseStatus]);
+  }, [activeHelpdeskId, activeConversation?.caseCode, activeConversation?.caseStatus, helpdeskAssignmentRevision]);
 
   useEffect(() => {
     if (!helpdeskStatusMenuOpen) return undefined;
@@ -3365,7 +3373,8 @@ export default function SiBSChat({
     handleMinimize,
   ]);
 
-  const activeStatusTicket = helpdeskStatusTicket?.conversationId === activeHelpdeskId
+  const activeStatusTicket = activeHelpdeskId &&
+    canUseHelpdeskTicketDetails(activeConversation, helpdeskStatusTicket)
     ? helpdeskStatusTicket : null;
   const helpdeskCaseStatus = cleanText(
     activeStatusTicket?.status || activeConversation?.caseStatus || 'OPEN',
@@ -3428,10 +3437,9 @@ export default function SiBSChat({
   const visibleHelpdeskDuty = helpdeskDuty?.conversationId === activeHelpdeskId
     ? helpdeskDuty : null;
 
-  // The actual assigned handler comes from the persisted ticket, not from
-  // today's Kronos duty roster or chat online presence. Full HRIS names take
-  // priority over preferred names / nicknames.
-  const acceptedSupportSibsId = cleanText(activeStatusTicket?.acceptedBySibsId);
+  // Read the latest assigned handler immediately, even while ticket details
+  // are being reloaded. The duty roster is only used to resolve that ID's name.
+  const acceptedSupportSibsId = getLiveHelpdeskAssignee(activeConversation, activeStatusTicket);
   const acceptedSupportMember = acceptedSupportSibsId
     ? (activeConversation?.members || []).find((member) =>
         cleanText(member?.sibsId) === acceptedSupportSibsId)
@@ -5784,7 +5792,7 @@ export default function SiBSChat({
                             {getChatMemberFullName(acceptedSupportMember)}
                           </p>
                           <p className="mt-0.5 text-[10px] font-semibold text-sibs-muted">
-                            SiBS ID: {acceptedSupportSibsId} · Accepted your request
+                            SiBS ID: {acceptedSupportSibsId} · Assigned to your request
                           </p>
                         </div>
                       </div>

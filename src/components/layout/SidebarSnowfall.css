@@ -1,0 +1,51 @@
+/* Clip only the decorative layer, never the sidebar or its flyout menus. */
+.sibs-sidebar-snowfall {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  clip-path: inset(0);
+  contain: paint;
+  pointer-events: none;
+  user-select: none;
+  color: #eff8ff;
+}
+
+.sibs-sidebar-snowfall__flake {
+  position: absolute;
+  /* Keep the full rotated crystal and its maximum sway inside both edges.
+     The half diagonal of a square is approximately 0.7071 times its size. */
+  --snow-edge: calc(var(--snow-drift) + var(--snow-size) * 0.71 + 3px);
+  left: clamp(var(--snow-edge), var(--snow-left), calc(100% - var(--snow-edge)));
+  margin-left: calc(var(--snow-size) * -0.5);
+  top: calc(-1 * var(--snow-size) - 8px);
+  display: block;
+  width: var(--snow-size);
+  height: var(--snow-size);
+  opacity: var(--snow-opacity);
+  animation: sibs-sidebar-snow-fall var(--snow-duration) linear var(--snow-delay) infinite;
+  pointer-events: none;
+}
+
+.sibs-sidebar-snowfall__crystal {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: sibs-sidebar-snow-sway var(--snow-sway) ease-in-out var(--snow-delay) infinite alternate;
+}
+
+@keyframes sibs-sidebar-snow-fall {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, calc(100vh + 40px), 0); transform: translate3d(0, calc(100dvh + 40px), 0); }
+}
+
+@keyframes sibs-sidebar-snow-sway {
+  from { transform: translateX(calc(-1 * var(--snow-drift))) rotate(-22deg); }
+  to { transform: translateX(var(--snow-drift)) rotate(55deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sibs-sidebar-snowfall { display: none; }
+  .sibs-sidebar-snowfall__flake,
+  .sibs-sidebar-snowfall__crystal { animation: none; }
+}

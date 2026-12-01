@@ -43,6 +43,7 @@ import {
 import { useChat } from "@/services/context/ChatContext";
 import { useUser } from "@/services/context/UserContext";
 import HelpdeskCaseConversation from "@/components/helpdesk/HelpdeskCaseConversation";
+import { formatHelpdeskTimestamp as formatDate, formatHelpdeskElapsed as formatElapsed } from "@/lib/utils/chat/helpdeskTime.mjs";
 import {
   getChatAttachmentUrl,
   getChatHelpdeskSupportScope,
@@ -75,15 +76,6 @@ const HELPDESK_CONFIG = {
     icon: HeartHandshake,
   },
 };
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila",
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-});
 const ANIMATION = { table: 240 };
 
 // Open cases are requests that still need support action. A selected Helpdesk
@@ -130,11 +122,6 @@ function getRequester(conversation = {}) {
     location: safeText(conversation.requestSite) || safeText(info.assignedLocationLabel) || "Not assigned",
     initials: safeText(info.initials) || "EMP",
   };
-}
-
-function formatDate(value) {
-  const time = Date.parse(value || "");
-  return Number.isFinite(time) ? DATE_FORMATTER.format(time) : "—";
 }
 
 // The database case code is internal to the category (IT-1 / THR-1).
@@ -416,16 +403,6 @@ function TicketStatusBadge({ status }) {
   );
 }
 
-function formatElapsed(value) {
-  if (value === null || value === undefined || value === "") return "—";
-  const seconds = Math.max(0, Number(value) || 0);
-  if (seconds < 60) return "< 1 min";
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  if (hours < 1) return `${minutes} min`;
-  return `${hours} hr${hours === 1 ? "" : "s"}${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
-}
-
 function HelpdeskTicketModal({ conversation, ticket, loading, busy, error,
   currentSibsId, initialMessagesPromise, onInitialMessagesConsumed, onClose, onUpdateStatus, onMessagesChanged, returnFocusFallbackRef }) {
   const requester = getRequester(conversation);
@@ -464,7 +441,9 @@ function HelpdeskTicketModal({ conversation, ticket, loading, busy, error,
   }
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    const id = window.setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 1_000);
     return () => window.clearInterval(id);
   }, []);
   useEffect(() => {
@@ -524,23 +503,31 @@ function HelpdeskTicketModal({ conversation, ticket, loading, busy, error,
           {Number.isFinite(nextRotationAt) && ["OPEN", "IN_PROGRESS", "PENDING"].includes(ticket.status) && (
             <p className="mt-1 text-[11px] font-bold text-amber-700">
               {nextRotationAt > now
-                ? `Automatic reassignment in ${Math.ceil((nextRotationAt - now) / 60_000)} min if pending`
+                ? `Automatic reassignment in ${formatElapsed(Math.ceil((nextRotationAt - now) / 1_000))} if pending`
                 : "Automatic reassignment is due"}
             </p>
           )}
           {isResolved && <p className="mt-1 text-[11px] font-extrabold text-emerald-700">Resolution credit: {resolverName}</p>}
         </div>
       </div>
-      {Array.isArray(ticket.assignmentHistory) && ticket.assignmentHistory.length > 1 && (
+      {Array.isArray(ticket.assignmentHistory) && ticket.assignmentHistory.length > 0 && (
         <div className="mt-3 rounded-lg border border-sibs-border bg-white p-3" aria-label="Assignment history">
           <p className="text-[11px] font-extrabold text-sibs-navy">Assignment history</p>
           <ol className="mt-2 space-y-1.5">
-            {ticket.assignmentHistory.map((item, index) => (
-              <li key={`${index}-${item.occurredAt}`} className="flex flex-wrap justify-between gap-x-2 text-[11px] text-sibs-muted">
-                <span>{item.eventType === "AUTO_ASSIGNED" ? "Initially assigned" : item.eventType === "LEGACY_ADOPTED" ? "Existing assignment retained" : "Reassigned after 10 minutes"} · SiBS ID {item.assignedSibsId}</span>
-                <span>{formatDate(item.occurredAt)}</span>
-              </li>
-            ))}
+            {ticket.assignmentHistory.map((item, index) => {
+              const supportId = safeText(item.assignedSibsId).trim();
+              const member = (conversation.members || []).find((entry) => safeText(entry.sibsId).trim() === supportId);
+              const name = safeText(item.assignedSupportName || member?.displayName).trim();
+              const supportName = name && name !== supportId ? name : "Support name unavailable";
+              return (
+                <li key={`${index}-${item.occurredAt}`} className="space-y-0.5 text-[11px] text-sibs-muted">
+                  <span className="block wrap-anywhere">{item.eventType === "AUTO_ASSIGNED" ? "Initially assigned" : item.eventType === "LEGACY_ADOPTED" ? "Existing assignment retained" : "Reassigned after 10 minutes"}</span>
+                  <span className="block wrap-anywhere font-bold text-sibs-navy">{supportName}</span>
+                  <span className="block tabular-nums">SiBS ID {supportId || "—"}</span>
+                  <time dateTime={item.occurredAt || undefined} className="block font-semibold tabular-nums">{formatDate(item.occurredAt)}</time>
+                </li>
+              );
+            })}
           </ol>
         </div>
       )}
@@ -924,12 +911,12 @@ export default function HelpdeskSupportPage({ category = "IT" }) {
     return () => window.clearTimeout(timeout);
   }, []);
 
-  // Update only the visible open-case waiting duration once per minute.
+  // Update visible open-case waiting durations every second without additional API requests.
   // Elapsed time is always calculated from the first actual message (postedAt).
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (!document.hidden) setClockNow(Date.now());
-    }, 60_000);
+    }, 1_000);
     return () => window.clearInterval(interval);
   }, []);
 

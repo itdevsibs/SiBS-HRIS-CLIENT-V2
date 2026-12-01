@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   TrendingUp,
 } from "lucide-react";
+import { normalizeHelpdeskReport } from "../../lib/utils/ai/helpdeskReportClient.js";
 import HermesExpandedViewer from "./HermesExpandedViewer";
 import StatusBadge from "../ui/StatusBadge.jsx";
 import { formatAiDisplayDates } from "../../lib/utils/ai/aiDateDisplayClient.js";
@@ -155,9 +156,10 @@ export function AIRecordList({ columns = [], rows = [] }) {
   const renderField = (row, index) => {
     const label = columns[index];
     const labelText = typeof label === "string" ? label : Array.isArray(label) && label.every((part) => typeof part === "string") ? label.join("") : "";
-    const emphasizeValue = /^(?:(?:scheduled|actual)\s+login|sibs\s+id|account|department)$/i.test(labelText.trim());
+    const mainIssue = /^main\s+issue$/i.test(labelText.trim());
+    const emphasizeValue = mainIssue || /^(?:(?:scheduled|actual)\s+login|sibs\s+id|account|department)$/i.test(labelText.trim());
     return (
-      <div key={index} className="min-w-0">
+      <div key={index} className={mainIssue ? "col-span-full min-w-0 rounded-lg bg-sibs-surface/80 p-2.5" : "min-w-0"}>
         <dt className="text-[11px] font-semibold leading-4 text-sibs-muted [overflow-wrap:anywhere]">
           {columns[index] ?? `Column ${index + 1}`}
         </dt>
@@ -197,7 +199,7 @@ export function AIReportTable({ columns = [], rows = [] }) {
     <AIRecordList
       columns={columns.map((col) => formatAiDisplayDates(col.label))}
       rows={(rows || []).map((row) => columns.map((col) =>
-        row[col.key] != null ? formatAiDisplayDates(String(row[col.key]), col.label) : "--"
+        row[col.key] != null ? (col.key === "issue" ? String(row[col.key]) : formatAiDisplayDates(String(row[col.key]), col.label)) : "--"
       ))}
     />
   );
@@ -259,7 +261,7 @@ export default function HermesReportView({ report }) {
     return null;
   }
 
-  const { title, source, metrics = [], sections = [] } = report;
+  const { title, source, metrics = [], sections = [] } = normalizeHelpdeskReport(report);
 
   const renderReportBody = (isModal = false) => (
     <div className="min-w-0 space-y-3.5">

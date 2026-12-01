@@ -1,3 +1,5 @@
+import { normalizeHelpdeskReport } from "../utils/ai/helpdeskReportClient.js";
+
 /**
  * SiBS HRIS - Hermes Chat API
  *
@@ -62,7 +64,7 @@ export const sendHermesAgentChat = async ({
     ...(response.data?.finishReason ? { finishReason: response.data.finishReason } : {}),
     ...(response.data?.requestId ? { requestId: response.data.requestId } : {}),
     ...(response.data?.durationMs != null ? { durationMs: response.data.durationMs } : {}),
-    ...(response.data?.report ? { report: response.data.report } : {}),
+    ...(response.data?.report ? { report: normalizeHelpdeskReport(response.data.report, response.data.capabilityResult) } : {}),
     ...(response.data?.verifiedData ? { verifiedData: response.data.verifiedData } : {}),
     ...(response.data?.plan?.capability ? { actualCapability: response.data.plan.capability } : {}),
     ...(response.data?.uatEvidence ? { uatEvidence: response.data.uatEvidence } : {}),

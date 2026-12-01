@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Bot,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
   MessageCircleMore,
   RefreshCw,
   Send,
@@ -17,6 +19,7 @@ import {
   buildConversationPayload,
   getAiErrorMessage,
 } from "@/lib/utils/ai/aiAssistantHelpers";
+import { getExpandedChatBounds, getChatLayoutFlip } from "@/lib/utils/chat/chatWindowLayout";
 import { useUser } from "@/services/context/UserContext";
 import HermesResponseRenderer from "./HermesResponseRenderer";
 import HrisUatPanel from "./HrisUatPanel";
@@ -68,6 +71,8 @@ export default function SiBSAIAssistant({
   const assistantName = "Ask SiBS AI";
   const { user, loading: userLoading } = useUser() || {};
   const [internalOpen, setInternalOpen] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [expandedBounds, setExpandedBounds] = useState(null);
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : internalOpen;
 
@@ -101,6 +106,9 @@ export default function SiBSAIAssistant({
 
   const triggerRef = useRef(null);
   const drawerRef = useRef(null);
+  const panelRef = useRef(null);
+  const layoutStartRef = useRef(null);
+  const layoutAnimationRef = useRef(null);
   const openerRef = useRef(null);
   const setOpenRef = useRef(setOpen);
   setOpenRef.current = setOpen;
@@ -133,8 +141,139 @@ export default function SiBSAIAssistant({
     setMessages([]);
     setQuestion("");
     setError("");
+    setIsExpanded(false);
+    setExpandedBounds(null);
     setHydratedEmployeeKey(sessionKey);
   }, [hydratedEmployeeKey, sessionKey]);
+
+  // Reuse SiBS Chat's workspace geometry and FLIP animation. Keep the same
+  // panel mounted so resizing never resets the draft, reports or requests.
+  const updateExpandedBounds = useCallback(() => {
+    const pageHeader = document.querySelector("main .sibs-page-header-in");
+    const pageContent = pageHeader?.closest("main .mx-auto[class*='max-w-']") ||
+      document.querySelector("main .mx-auto[class*='max-w-']");
+    const content = pageContent || pageHeader ||
+      document.querySelector(".sibs-dashboard-header-inner") ||
+      document.querySelector(".app-header-inner") || document.querySelector("main");
+    const header = pageHeader || document.querySelector(".sibs-dashboard-header") ||
+      document.querySelector(".sibs-dashboard-header-skeleton") || document.querySelector(".app-header");
+    const rect = content?.getBoundingClientRect();
+    const headerRect = header?.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const left = Math.max(0, rect?.left ?? 0);
+    const right = Math.min(viewportWidth, rect?.right ?? viewportWidth);
+    const useWorkspace = right - left >= 440;
+    const requestedTop = pageContent ? rect?.top : pageHeader ? headerRect?.top : headerRect?.bottom;
+    const top = useWorkspace ? clamp(requestedTop ?? 16, 0, Math.max(0, viewportHeight - 360)) : 16;
+    const next = getExpandedChatBounds({
+      workspace: useWorkspace ? { left, width: right - left } : { left: 0, width: viewportWidth },
+      top,
+      viewportHeight,
+      gutter: useWorkspace ? 0 : 16,
+    });
+    setExpandedBounds((current) => current &&
+      current.left === next.left && current.top === next.top &&
+      current.width === next.width && current.height === next.height ? current : next);
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      setIsExpanded(false);
+      setExpandedBounds(null);
+      return undefined;
+    }
+    if (!isExpanded) return undefined;
+
+    const updateBounds = () => {
+      // Mobile is always full width. Do not animate a viewport breakpoint reset.
+      if (window.matchMedia?.("(max-width: 639px)")?.matches) {
+        layoutStartRef.current = null;
+        layoutAnimationRef.current?.cancel();
+        layoutAnimationRef.current = null;
+        setIsExpanded(false);
+        setExpandedBounds(null);
+        return;
+      }
+      updateExpandedBounds();
+    };
+    updateBounds();
+    window.addEventListener("resize", updateBounds);
+    const onWorkspaceScroll = (event) => {
+      if (!(event.target instanceof Node && drawerRef.current?.contains(event.target))) updateBounds();
+    };
+    window.addEventListener("scroll", onWorkspaceScroll, true);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateBounds) : null;
+    const workspace = document.querySelector("main");
+    const content = document.querySelector("main .mx-auto[class*='max-w-']");
+    const header = document.querySelector(".app-header");
+    [workspace, content, header].filter(Boolean).forEach((element) => observer?.observe(element));
+    return () => {
+      window.removeEventListener("resize", updateBounds);
+      window.removeEventListener("scroll", onWorkspaceScroll, true);
+      observer?.disconnect();
+    };
+  }, [open, isExpanded, updateExpandedBounds]);
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const from = layoutStartRef.current;
+    layoutStartRef.current = null;
+    if (!open || !visible) {
+      layoutAnimationRef.current?.cancel();
+      layoutAnimationRef.current = null;
+      return;
+    }
+    if (!panel || !from) return;
+    const to = panel.getBoundingClientRect();
+    if (
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ||
+      typeof panel.animate !== "function" ||
+      from.width <= 0 || from.height <= 0 || to.width <= 0 || to.height <= 0
+    ) return;
+
+    const { translateX, translateY, scaleX, scaleY } = getChatLayoutFlip(from, to);
+    const styles = window.getComputedStyle(panel);
+    const duration = Number.parseFloat(styles.getPropertyValue("--resize-dur")) || 300;
+    const easing = styles.getPropertyValue("--resize-ease").trim() ||
+      "cubic-bezier(0.22, 1, 0.36, 1)";
+    const animation = panel.animate([
+      {
+        transformOrigin: "top left",
+        transform: `translate(${translateX}px, ${translateY}px) scale(${scaleX}, ${scaleY})`,
+      },
+      {
+        transformOrigin: "top left",
+        transform: "translate(0px, 0px) scale(1, 1)",
+      },
+    ], { duration, easing });
+    layoutAnimationRef.current = animation;
+    animation.onfinish = () => {
+      if (layoutAnimationRef.current === animation) layoutAnimationRef.current = null;
+    };
+  }, [expandedBounds, isExpanded, open, visible]);
+
+  useLayoutEffect(() => () => {
+    layoutStartRef.current = null;
+    layoutAnimationRef.current?.cancel();
+    layoutAnimationRef.current = null;
+  }, []);
+
+  function toggleExpanded() {
+    if (window.matchMedia?.("(max-width: 639px)")?.matches) return;
+    // Capture the current visual position before canceling any in-flight animation,
+    // so rapidly switching directions does not jump back to an old rectangle.
+    layoutStartRef.current = panelRef.current?.getBoundingClientRect() ?? null;
+    layoutAnimationRef.current?.cancel();
+    layoutAnimationRef.current = null;
+    if (isExpanded) {
+      setExpandedBounds(null);
+      setIsExpanded(false);
+      return;
+    }
+    updateExpandedBounds();
+    setIsExpanded(true);
+  }
 
   const welcomeName = useMemo(() => {
     const rawName =
@@ -498,10 +637,23 @@ export default function SiBSAIAssistant({
 
         {/* Aside Container (No Top Accent Bar per user preference) */}
         <aside
+          ref={panelRef}
+          id="sibs-ai-panel"
           aria-label={assistantName}
-          className={`font-jakarta absolute inset-y-0 right-0 flex w-full max-w-[430px] flex-col border-l border-sibs-border-subtle bg-white shadow-2xl transition-transform duration-300 ease-out max-sm:max-w-none ${
-            open ? "translate-x-0" : "translate-x-full"
-          }`}
+          data-expanded={isExpanded}
+          className={`font-jakarta absolute flex min-w-0 flex-col overflow-hidden bg-white shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none max-sm:!inset-0 max-sm:!h-[100dvh] max-sm:!w-screen max-sm:!max-w-none max-sm:!rounded-none max-sm:!border-0 ${
+            isExpanded
+              ? "right-6 top-6 bottom-4 w-[min(1100px,calc(100vw-3rem))] rounded-2xl border border-sibs-border"
+              : "inset-y-0 right-0 w-full max-w-[430px] border-l border-sibs-border-subtle"
+          } ${open ? "translate-x-0" : "translate-x-full"}`}
+          style={isExpanded && expandedBounds ? {
+            left: expandedBounds.left,
+            top: expandedBounds.top,
+            right: "auto",
+            bottom: "auto",
+            width: expandedBounds.width,
+            height: expandedBounds.height,
+          } : undefined}
         >
           {/* Header */}
           <header className="shrink-0 bg-sibs-navy px-4 py-4 text-white sm:px-5 border-b border-white/10">
@@ -516,7 +668,7 @@ export default function SiBSAIAssistant({
                     <h2 className="truncate font-heading text-base 2xl:text-lg font-bold tracking-tight text-white">
                       {assistantName}
                     </h2>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-2 py-0.5 sibs-text-micro font-extrabold uppercase tracking-wide text-emerald-300 border border-emerald-400/20">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-400/15 px-2 py-0.5 sibs-text-micro font-extrabold uppercase tracking-wide text-emerald-300 border border-emerald-400/20">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                       Read only
                     </span>
@@ -527,7 +679,7 @@ export default function SiBSAIAssistant({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 {(
                   <button
                     type="button"
@@ -539,6 +691,17 @@ export default function SiBSAIAssistant({
                     <RefreshCw size={15} />
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={toggleExpanded}
+                  title={isExpanded ? "Restore compact size" : "Expand Ask SiBS AI"}
+                  aria-label={isExpanded ? "Restore compact size" : "Expand Ask SiBS AI"}
+                  aria-expanded={isExpanded}
+                  aria-controls="sibs-ai-panel"
+                  className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 sm:inline-flex"
+                >
+                  {isExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                </button>
                 <button
                   type="button"
                   onClick={handleClose}

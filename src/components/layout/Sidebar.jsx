@@ -1,4 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import SidebarSnowfall from "./SidebarSnowfall";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion as framerMotion } from "framer-motion";
@@ -2061,6 +2062,11 @@ export default function Sidebar() {
             </button>
           )}
         </div>
+
+        <SidebarSnowfall
+          enabled={showMenu && (!isMobile || mobileOpen)}
+          collapsed={!isMobile && collapsed}
+        />
 
         {!showMenu ? (
           <div className="space-y-3 px-4 pt-4">
