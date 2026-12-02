@@ -5,6 +5,7 @@ import { remarkFormatAiDisplayDates } from "../../lib/utils/ai/aiDateDisplayClie
 import { Maximize2 } from "lucide-react";
 import HermesReportView, { AIRecordList } from "./HermesReportView";
 import HermesExpandedViewer from "./HermesExpandedViewer";
+import { shouldRenderHermesNarrative } from "./hermesReportPresentation.js";
 
 /**
  * Preprocess raw Hermes reply:
@@ -275,8 +276,9 @@ function HermesResponseRendererComponent({
       {/* If verified structured report is present and response is completed, render it first */}
       {isComplete && report ? <HermesReportView report={report} /> : null}
 
-      {/* Render Markdown prose */}
-      {cleanMarkdown ? (
+      {/* A verified department directory already presents the full answer.
+          Keep prose for normal conversation, other reports and incomplete lookups. */}
+      {cleanMarkdown && shouldRenderHermesNarrative(report, status) ? (
         <div className="min-w-0 max-w-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkFormatAiDisplayDates]}

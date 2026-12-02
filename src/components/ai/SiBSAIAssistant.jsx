@@ -19,17 +19,11 @@ import {
   buildConversationPayload,
   getAiErrorMessage,
 } from "@/lib/utils/ai/aiAssistantHelpers";
+import { getAiSuggestedPrompts, getAiWelcomeName, resolveAiWelcomeProfile } from "@/lib/utils/ai/aiWelcomeClient";
 import { getExpandedChatBounds, getChatLayoutFlip } from "@/lib/utils/chat/chatWindowLayout";
 import { useUser } from "@/services/context/UserContext";
 import HermesResponseRenderer from "./HermesResponseRenderer";
 import HrisUatPanel from "./HrisUatPanel";
-
-const SUGGESTED_PROMPTS = [
-  "What is my profile?",
-  "How was my attendance this month?",
-  "What is my leave balance?",
-  "Summarize the recent applicant leads.",
-];
 
 const HERMES_CHAT_TIMEOUT_MS = 300_000;
 const VIEWPORT_PADDING = 16;
@@ -275,16 +269,33 @@ export default function SiBSAIAssistant({
     setIsExpanded(true);
   }
 
-  const welcomeName = useMemo(() => {
-    const rawName =
-      user?.firstName ||
-      user?.firstname ||
-      user?.first_name ||
-      user?.name ||
-      "";
+  const [welcomeProfile, setWelcomeProfile] = useState(null);
+  const suggestedPrompts = useMemo(() => getAiSuggestedPrompts(user), [user]);
+  const welcomeName = getAiWelcomeName(user, welcomeProfile?.sessionKey === sessionKey
+    ? welcomeProfile.profile : undefined);
 
-    return String(rawName).trim().split(/\s+/)[0] || "there";
-  }, [user]);
+  // Fetch only the authenticated user's saved preferred name when the drawer opens.
+  // A late response from a previous account must never change the new greeting.
+  useEffect(() => {
+    if (!visible || !open) return undefined;
+    const controller = new AbortController();
+    async function loadWelcomeProfile() {
+      try {
+        const { default: api } = await import("@/lib/axios/api-template");
+        if (controller.signal.aborted) return;
+        const response = await api.get("/api/employee-profile", {
+          signal: controller.signal, timeout: 8000,
+        });
+        if (controller.signal.aborted || activeEmployeeKeyRef.current !== sessionKey) return;
+        const profile = resolveAiWelcomeProfile(response.data, loggedInEmployeeKey);
+        if (profile !== undefined) setWelcomeProfile({ sessionKey, profile });
+      } catch {
+        // The greeting remains usable with the signed-in account's given name.
+      }
+    }
+    void loadWelcomeProfile();
+    return () => controller.abort();
+  }, [visible, open, sessionKey, loggedInEmployeeKey]);
 
   useEffect(() => {
     if (!open) {
@@ -735,8 +746,8 @@ export default function SiBSAIAssistant({
                     <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-sibs-orange">
                       <MessageCircleMore size={18} />
                     </span>
-                    <div>
-                      <h3 className="font-heading text-sm 2xl:text-base font-bold text-sibs-navy tracking-tight">
+                    <div className="min-w-0">
+                      <h3 className="font-heading text-sm 2xl:text-base font-bold text-sibs-navy tracking-tight break-words [overflow-wrap:anywhere]">
                         Hi {welcomeName}, what can I help you understand?
                       </h3>
                       <p className="mt-1 sibs-text-xs font-medium leading-5 text-sibs-muted">
@@ -752,7 +763,7 @@ export default function SiBSAIAssistant({
                     Try asking
                   </p>
                   <div className="grid gap-2">
-                    {SUGGESTED_PROMPTS.map((prompt) => (
+                    {suggestedPrompts.map((prompt) => (
                       <button
                         key={prompt}
                         type="button"
