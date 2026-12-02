@@ -10,6 +10,10 @@ import photoThreeSleighArt from "./christmas-assets/sleigh-photo-3.webp";
 import photoThreeRunningArt from "./christmas-assets/sleigh-photo-3-running.webp";
 import mrsClausSleighArt from "./christmas-assets/sleigh-mrs-claus.webp";
 import mrsClausRunningArt from "./christmas-assets/sleigh-mrs-claus-running.webp";
+import beachSantaStill from "./christmas-assets/sleigh-photo-4.webp";
+import beachSantaRunning from "./christmas-assets/sleigh-photo-4-running.webp";
+import beachMrsClausStill from "./christmas-assets/sleigh-mrs-claus-2.webp";
+import beachMrsClausRunning from "./christmas-assets/sleigh-mrs-claus-2-running.webp";
 import treeArt from "./christmas-assets/tree.webp";
 
 const manilaMonth = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "numeric" });
@@ -36,6 +40,8 @@ const santaVariants = [
   { still: photoTwoSleighArt, running: photoTwoRunningArt },
   { still: photoThreeSleighArt, running: photoThreeRunningArt },
   { still: mrsClausSleighArt, running: mrsClausRunningArt },
+  { still: beachSantaStill, running: beachSantaRunning },
+  { still: beachMrsClausStill, running: beachMrsClausRunning },
 ];
 const santaSelectionKey = "sibs-hris-christmas-santa-variant-v1";
 
