@@ -103,7 +103,7 @@ function MarkdownTableWrapper({ children }) {
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-1 rounded-md border border-sibs-border-subtle bg-sibs-surface px-2 py-0.5 text-[10px] font-bold text-sibs-secondary hover:bg-sibs-cream-light hover:text-sibs-orange transition"
+          className="inline-flex items-center gap-1 rounded-md border border-sibs-border-subtle bg-sibs-surface px-2 py-0.5 text-xs font-semibold text-sibs-secondary hover:bg-sibs-cream-light hover:text-sibs-orange transition"
         >
           <Maximize2 size={11} />
           <span>Expand Table</span>
@@ -136,12 +136,12 @@ function HermesResponseRendererComponent({
   // Markdown component mappings
   const components = useMemo(() => ({
     h1: ({ children }) => (
-      <h1 className="border-b border-sibs-border pb-2 pt-2.5 font-heading text-xl font-bold text-sibs-navy mb-2">
+      <h1 className="border-b border-sibs-border pb-2 pt-2.5 font-heading text-lg font-bold text-sibs-navy mb-2">
         {children}
       </h1>
     ),
     h2: ({ children }) => (
-      <h2 className="border-b border-sibs-border-subtle pb-1.5 pt-2 font-heading text-lg font-bold text-sibs-navy mb-2">
+      <h2 className="border-b border-sibs-border-subtle pb-1.5 pt-2 font-heading text-base font-bold text-sibs-navy mb-2">
         {children}
       </h2>
     ),
@@ -166,7 +166,7 @@ function HermesResponseRendererComponent({
       </h6>
     ),
     p: ({ children }) => (
-      <p className="text-sm font-normal leading-6 text-sibs-secondary mb-3 last:mb-0">
+      <p className="text-sm font-normal leading-6 [overflow-wrap:anywhere] text-sibs-secondary mb-3 last:mb-0">
         {children}
       </p>
     ),
@@ -177,10 +177,10 @@ function HermesResponseRendererComponent({
       <em className="italic">{children}</em>
     ),
     ul: ({ children }) => (
-      <ul className="space-y-2 my-3 pl-5 list-disc marker:text-sibs-orange">{children}</ul>
+      <ul className="space-y-2 my-3 pl-4 list-disc marker:text-sibs-orange">{children}</ul>
     ),
     ol: ({ children }) => (
-      <ol className="space-y-2 my-3 pl-5 list-decimal marker:font-bold marker:text-sibs-secondary text-sm">
+      <ol className="space-y-2 my-3 pl-4 list-decimal marker:font-bold marker:text-sibs-secondary text-sm">
         {children}
       </ol>
     ),
@@ -279,7 +279,8 @@ function HermesResponseRendererComponent({
       {/* A verified department directory already presents the full answer.
           Keep prose for normal conversation, other reports and incomplete lookups. */}
       {cleanMarkdown && shouldRenderHermesNarrative(report, status) ? (
-        <div className="min-w-0 max-w-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+        <div className={`min-w-0 max-w-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 ${isComplete && report?.version === "1.0" ? "border-t border-sibs-border-subtle pt-3" : ""}`}>
+          {isComplete && report?.version === "1.0" && <h5 className="mb-2 font-heading text-sm font-bold text-sibs-navy">Report explanation</h5>}
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkFormatAiDisplayDates]}
             components={components}

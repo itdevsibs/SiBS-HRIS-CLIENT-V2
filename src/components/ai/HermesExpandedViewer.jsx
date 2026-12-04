@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Maximize2, Minimize2, ShieldCheck, X } from "lucide-react";
+import { Maximize2, ShieldCheck, X } from "lucide-react";
 
 /**
  * HermesExpandedViewer
@@ -57,33 +57,33 @@ export default function HermesExpandedViewer({
       {/* Modal Dialog */}
       <div
         ref={dialogRef}
-        className="relative flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-sibs-border bg-white shadow-2xl transition-transform duration-200"
+        className="font-jakarta relative flex min-w-0 max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-sibs-border bg-white shadow-2xl transition-transform duration-200"
       >
         {/* Modal Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-sibs-border-subtle bg-sibs-surface/80 px-5 py-4 rounded-t-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-sibs-border-subtle bg-sibs-surface/80 gap-3 px-3 sm:px-5 py-4 rounded-t-2xl">
           <div className="flex items-center gap-3 min-w-0">
             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sibs-navy text-white shadow-xs">
               <Maximize2 size={16} />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="truncate font-heading text-base font-bold text-sibs-navy">
+                <h3 className="min-w-0 [overflow-wrap:anywhere] font-heading text-base font-bold text-sibs-navy">
                   {title}
                 </h3>
                 {verified ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
+                  <span className="inline-flex max-w-full [overflow-wrap:anywhere] items-center gap-1 rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
                     <ShieldCheck size={12} className="text-emerald-600" />
                     Verified {system ? `${system} Data` : "HRIS Data"}
                   </span>
                 ) : null}
                 {scope ? (
-                  <span className="inline-flex items-center rounded-full bg-sibs-cream-light px-2 py-0.5 text-[11px] font-semibold text-sibs-secondary border border-sibs-border-subtle">
+                  <span className="inline-flex max-w-full [overflow-wrap:anywhere] items-center rounded-lg bg-sibs-cream-light px-2 py-0.5 text-[11px] font-semibold text-sibs-secondary border border-sibs-border-subtle">
                     {scope}
                   </span>
                 ) : null}
               </div>
               {subtitle ? (
-                <p className="mt-0.5 truncate sibs-text-micro font-medium text-sibs-muted">
+                <p className="mt-1 [overflow-wrap:anywhere] text-xs leading-5 font-medium text-sibs-muted">
                   {subtitle}
                 </p>
               ) : null}
@@ -94,19 +94,19 @@ export default function HermesExpandedViewer({
             type="button"
             onClick={onClose}
             aria-label="Close expanded view"
-            className="rounded-xl border border-sibs-border-subtle p-2 text-sibs-muted hover:bg-sibs-surface hover:text-sibs-navy transition"
+            className="shrink-0 rounded-xl border border-sibs-border-subtle p-2 text-sibs-muted hover:bg-sibs-surface hover:text-sibs-navy transition"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto overflow-x-auto p-5 space-y-4">
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-auto p-3 sm:p-5 space-y-4">
           {children}
         </div>
 
         {/* Modal Footer */}
-        <div className="flex shrink-0 items-center justify-between border-t border-sibs-border-subtle bg-sibs-surface/40 px-5 py-3 rounded-b-2xl">
+        <div className="flex shrink-0 flex-wrap gap-2 items-center justify-between border-t border-sibs-border-subtle bg-sibs-surface/40 px-5 py-3 rounded-b-2xl">
           <span className="sibs-text-micro font-semibold text-sibs-faint">
             Press Esc or click outside to dismiss
           </span>
