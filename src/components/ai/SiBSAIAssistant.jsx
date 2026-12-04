@@ -35,7 +35,7 @@ function clamp(value, min, max) {
 
 function AssistantMessage({ message, onContinue = null }) {
   return (
-    <article className="min-w-0 w-full space-y-4 rounded-2xl border border-sibs-border bg-white p-4 sm:p-5 shadow-xs">
+    <article className="min-w-0 w-full space-y-4 rounded-2xl border border-sibs-border bg-white p-3 shadow-xs">
       <div className="flex items-center gap-2.5 border-b border-sibs-border-subtle pb-3">
         <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sibs-navy text-white"><Bot size={17} /></span>
         <div className="min-w-0"><p className="font-heading text-sm font-bold text-sibs-navy">SiBS AI</p><p className="text-[11px] text-sibs-muted">HRIS assistant</p></div>
