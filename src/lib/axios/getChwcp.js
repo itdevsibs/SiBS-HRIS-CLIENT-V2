@@ -91,10 +91,18 @@ export async function getChwcpRequestDetails(requestId) {
   }
 }
 
-export async function getMyChwcpCoverage() {
+function normalizeCoveragePeriod(period = "current") {
+  if (period !== "current" && period !== "previous") {
+    throw new Error("Invalid CHWCP coverage period.");
+  }
+  return period;
+}
+
+export async function getMyChwcpCoverage(period = "current") {
   try {
     const response = await api.get("/api/chwcp/me/coverage", {
       params: {
+        period: normalizeCoveragePeriod(period),
         _t: Date.now(),
       },
       withCredentials: true,
@@ -116,7 +124,7 @@ export async function getMyChwcpCoverage() {
   }
 }
 
-export async function getEmployeeChwcpCoverage(sibsId) {
+export async function getEmployeeChwcpCoverage(sibsId, period = "current") {
   const normalizedSibsId = String(sibsId || "").trim();
 
   if (!normalizedSibsId) {
@@ -128,6 +136,7 @@ export async function getEmployeeChwcpCoverage(sibsId) {
       `/api/chwcp/employees/${encodeURIComponent(normalizedSibsId)}/coverage`,
       {
         params: {
+          period: normalizeCoveragePeriod(period),
           _t: Date.now(),
         },
         withCredentials: true,

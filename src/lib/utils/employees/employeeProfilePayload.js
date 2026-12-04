@@ -2,6 +2,7 @@ import { createSystemDateTimeFormatter } from "@/lib/axios/dateFormatter";
 export const EDITABLE_PROFILE_FIELDS = Object.freeze([
   "nameExtension",
   "preferredName",
+  "preferredNameColor",
   "birthdate",
   "placeOfBirth",
   "gender",

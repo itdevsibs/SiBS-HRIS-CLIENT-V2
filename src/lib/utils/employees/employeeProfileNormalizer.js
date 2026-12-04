@@ -47,6 +47,8 @@ export function normalizeEmployeeData(employee) {
       employee?.nickname,
     ),
 
+    preferredNameColor: employee?.preferredNameColor ?? employee?.preferred_name_color ?? null,
+
     birthdate: firstValue(
       employee?.birthdate,
       employee?.birthDate,

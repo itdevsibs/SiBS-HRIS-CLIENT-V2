@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect, no-unused-vars */
+import { preferredNameStyle } from "@/lib/utils/employees/preferredNameColor.js";
 import { createSystemDateTimeFormatter } from "@/lib/axios/dateFormatter";
 import {
   useCallback,
@@ -1864,7 +1865,7 @@ function GroupInfoOverlay({
                       />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-xs font-extrabold text-sibs-navy">
-                          {getChatMemberDisplayName(participant)}
+                          <span style={preferredNameStyle(participant, getChatMemberDisplayName(participant))}>{getChatMemberDisplayName(participant)}</span>
                         </span>
                         <span className="block text-[10px] font-semibold text-sibs-muted">
                           SIBS ID {participant.sibsId}
@@ -1931,7 +1932,7 @@ function GroupInfoOverlay({
                         className="min-w-0 truncate text-xs font-extrabold text-sibs-navy"
                         title={getChatMemberDisplayName(member)}
                       >
-                        {getChatMemberDisplayName(member)}
+                        <span style={preferredNameStyle(member, getChatMemberDisplayName(member))}>{getChatMemberDisplayName(member)}</span>
                         {isCurrent ? " (You)" : ""}
                       </p>
                       {isHelpdesk ? (
@@ -4859,12 +4860,14 @@ export default function SiBSChat({
               <>
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 truncate">
-                    <span className="truncate text-sm font-bold text-sibs-navy">
+                    <span className="truncate text-sm font-bold text-sibs-navy"
+                      style={!conversation.isGroup ? preferredNameStyle(otherMember, getChatMemberDisplayName(otherMember)) : undefined}>
                       {!conversation.isGroup
                         ? cleanText(
                             otherMember?.chatNickname ||
                               otherMember?.chat_nickname,
                           ) ||
+                          (preferredNameStyle(otherMember, getChatMemberDisplayName(otherMember)) ? getChatMemberDisplayName(otherMember) : "") ||
                           cleanText(otherMember?.displayName) ||
                           conversation.title
                         : conversation.title}
@@ -5537,10 +5540,13 @@ export default function SiBSChat({
                   </div>
                 )}
                 <div className="min-w-0 flex-1 flex flex-col justify-center">
-                  <h3 className={`truncate font-heading font-extrabold text-white leading-tight ${isExpanded ? "text-base" : "text-sm"}`}>
+                  <h3 className={`truncate font-heading font-extrabold text-white leading-tight ${isExpanded ? "text-base" : "text-sm"}`}
+                    style={!activeConversation.isGroup && !activeConversation.isHelpdesk ? preferredNameStyle(activeOtherMember, getChatMemberDisplayName(activeOtherMember)) : undefined}>
                     {activeConversation.isHelpdesk
                       ? getPersonalHelpdeskChatTitle(activeConversation.helpdeskCategory)
-                      : activeConversation.title}
+                      : !activeConversation.isGroup && preferredNameStyle(activeOtherMember, getChatMemberDisplayName(activeOtherMember))
+                        ? getChatMemberDisplayName(activeOtherMember)
+                        : activeConversation.title}
                   </h3>
                   {activeConversation.isHelpdesk ? (
                     <p className="mt-0.5 truncate text-[10px] font-semibold text-white/75 whitespace-nowrap">
@@ -6112,6 +6118,7 @@ export default function SiBSChat({
                                 <div className={`mb-1 flex max-w-full flex-wrap items-center gap-1.5 ${mine ? "justify-end" : "justify-start"}`}>
                                   <span
                                     className="chat-theme-sender-name min-w-0 truncate"
+                                    style={preferredNameStyle(senderEmployee, senderDisplayName)}
                                     title={
                                       senderEmployee?.displayName &&
                                       senderEmployee.displayName !== senderDisplayName
