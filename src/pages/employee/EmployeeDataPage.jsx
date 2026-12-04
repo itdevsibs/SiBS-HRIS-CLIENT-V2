@@ -1067,6 +1067,7 @@ export default function EmployeeDataPage() {
     isEditing,
     isSaving,
     canEditDetails,
+    canEditPreferredNameColor: Number(currentUser?.admin_access ?? currentUser?.adminAccess ?? currentUser?.access ?? 0) === 7,
     onEdit:
       canEditActiveSection &&
       activeSectionSupportsSave &&

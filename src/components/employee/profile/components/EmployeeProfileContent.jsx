@@ -42,6 +42,7 @@ export default function EmployeeProfileContent({
     return (
       <PersonalSection
         {...commonEditProps}
+        canEditPreferredNameColor={sectionProps.canEditPreferredNameColor === true}
         selectedSubTab={activeSubTab || "basic"}
         onChange={onChange}
       />

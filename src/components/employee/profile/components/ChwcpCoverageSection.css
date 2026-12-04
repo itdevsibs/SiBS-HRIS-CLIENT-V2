@@ -1,0 +1,33 @@
+/* CHWCP-only dropdown polish; the shared SiBS SelectDropdown remains unchanged. */
+.chwcp-period-menu .sibs-animated-dropdown-inner {
+  overflow: visible;
+  padding: 2px;
+  margin: -2px;
+}
+
+.chwcp-period-menu .sibs-animated-dropdown-box {
+  border-radius: 14px;
+  border-color: #d7dee8;
+  box-shadow: 0 16px 42px rgba(4, 44, 81, 0.17);
+}
+
+.chwcp-period-menu [role="listbox"] {
+  padding: 6px;
+}
+
+.chwcp-period-menu [role="option"] {
+  min-height: 56px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.chwcp-period-menu [role="option"] + [role="option"] {
+  margin-top: 4px;
+}
+
+.chwcp-period-menu [role="option"]:focus-visible {
+  outline: 2px solid #ff6b32;
+  outline-offset: -2px;
+}
