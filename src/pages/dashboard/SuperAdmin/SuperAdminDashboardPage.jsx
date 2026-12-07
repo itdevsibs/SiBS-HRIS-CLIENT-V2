@@ -56,6 +56,7 @@ import {
   SuperAdminTabPanelSkeleton,
 } from "../../../components/Dashboard/SuperAdminDashboard/SuperAdminDashboardSkeleton";
 import StatutoryCoveragePanel from "../../../components/Dashboard/shared/StatutoryCoveragePanel";
+import DashboardAbsenteeismPanel from "../../../components/Dashboard/shared/DashboardAbsenteeismPanel";
 
 const SUPER_ADMIN_ENTITY = "super-admin-dashboard";
 
@@ -548,6 +549,8 @@ export default function SuperAdminDashboardPage() {
               onMetricClick={handleMetricClick}
             />
           )}
+
+                    <DashboardAbsenteeismPanel />
 
           <StatutoryCoveragePanel delay={240} />
 

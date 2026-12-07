@@ -42,6 +42,7 @@ import TADashboardSkeleton from "../../../components/Dashboard/TADashboard/TADas
 import TADashboardError from "../../../components/Dashboard/TADashboard/TADashboardError";
 import TADashboardToast from "../../../components/Dashboard/TADashboard/TADashboardToast";
 import StatutoryCoveragePanel from "../../../components/Dashboard/shared/StatutoryCoveragePanel";
+import DashboardAbsenteeismPanel from "../../../components/Dashboard/shared/DashboardAbsenteeismPanel";
 
 const TA_ROLES_ENTITY = "ta-dashboard-roles";
 const HIRING_PLAN_ROUTE = "/recruitment/workforce-hiring-overview";
@@ -409,6 +410,8 @@ export default function TADashboardPage() {
           ) : null}
 
           <TADashboardStats metrics={metricCards} />
+
+                    <DashboardAbsenteeismPanel />
 
           <StatutoryCoveragePanel delay={240} />
 

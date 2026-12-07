@@ -1486,30 +1486,13 @@ export default function Sidebar() {
   ];
 
   const analyticsMenu = [
-    {
-      name: "Reports",
-      icon: BarChart3,
-      path: "/reports",
-      allowedUsers: [1, 2, 3, 4, 5, 6, 7, 10],
-    },
-    {
-      name: "Analytics",
-      icon: PieChart,
-      path: "/analytics",
-      allowedUsers: [1, 2, 3, 4, 5, 6, 7, 10],
-    },
-    {
-      name: "Costs",
-      icon: DollarSign,
-      path: "/costs",
-      allowedUsers: [4, 5, 6, 7, 10],
-    },
-    {
-      name: "Payroll",
-      icon: DollarSign,
-      path: "/payroll",
-      allowedUsers: [4, 5, 6, 7, 10],
-    },
+    { name: "General Employee Data", icon: Users, path: "/insights/general", allowedUsers: [1, 2, 3, 7, 10] },
+    { name: "Timekeeping and Leave Data", icon: Clock, path: "/insights/timekeeping", allowedUsers: [1, 2, 3, 7, 10] },
+    { name: "Medical Data (CHWCP)", icon: HeartHandshake, path: "/insights/medical", allowedUsers: [2, 3, 7] },
+  ];
+  const financeMenu = [
+    { name: "Costs", icon: DollarSign, path: "/costs", allowedUsers: [4, 5, 6, 7, 10] },
+    { name: "Payroll", icon: DollarSign, path: "/payroll", allowedUsers: [4, 5, 6, 7, 10] },
   ];
 
   const administrationMenu = [
@@ -1565,10 +1548,11 @@ export default function Sidebar() {
     },
     {
       id: "insights-finance",
-      name: "Insights & Finance",
+      name: "Insights",
       icon: BarChart3,
       items: analyticsMenu,
     },
+    { id: "finance", name: "Finance", icon: DollarSign, items: financeMenu },
     {
       id: "administration",
       name: "Administration",

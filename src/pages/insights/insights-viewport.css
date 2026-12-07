@@ -1,0 +1,192 @@
+
+/* Insights-only viewport layout. Keep shared SiBS component styling intact. */
+.insights-view, .insights-report-grid {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+.insights-view { display: flex; flex-direction: column; }
+.insights-report-grid { grid-template-columns: minmax(0, 1fr); align-items: start; }
+.insights-compact-pagination { display: none; }
+@media (min-width: 768px) {
+  .insights-report-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1100px) and (min-height: 740px) {
+  .insights-main.sibs-dashboard-main-wide {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    /* Use the shared sibs-dashboard-main-wide responsive padding. */
+  }
+  .insights-workspace {
+    flex: 1 1 0%;
+    min-height: 0;
+    gap: 8px;
+  }
+  .insights-workspace > :not(.insights-view) { flex: 0 0 auto; min-width: 0; }
+  .insights-filters { padding: 8px 12px !important; overflow: visible; }
+  .insights-filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; }
+  .insights-filter-grid:has(> :nth-child(3):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+  .insights-message { padding: 5px 10px !important; line-height: 1.3; }
+  .insights-view { flex: 1 1 0%; min-height: 0; gap: 8px; }
+  .insights-metrics { flex: 0 0 auto; }
+  .insights-metrics > :first-child { gap: 8px !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .insights-metrics .sibs-metric-card {
+    min-height: 0 !important;
+    padding: 8px 10px !important;
+    margin: 0;
+  }
+  .insights-metrics .sibs-metric-card p { margin-top: 2px !important; }
+  .insights-report-grid {
+    flex: 1 1 0%;
+    min-height: 0;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .insights-general-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: minmax(0, .82fr) minmax(0, 1.18fr);
+  }
+  .insights-timekeeping-grid {
+    grid-template-columns: minmax(0, .78fr) repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .insights-medical-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .insights-coverage { flex: 0 0 auto; line-height: 1.3; }
+  .insights-medical-note { flex: 0 0 auto; padding: 8px 12px !important; line-height: 1.35; }
+  .insights-report-panel { display: flex; flex-direction: column; min-height: 0; }
+  .insights-report-header { flex: 0 0 auto; padding: 8px 10px !important; }
+  .insights-report-header h2 { font-size: 14px !important; line-height: 1.2; }
+  .insights-report-header p { font-size: 10px !important; line-height: 1.25; margin-top: 3px !important; }
+  .insights-report-scroll {
+    flex: 1 1 0%; min-height: 0; min-width: 0;
+    overflow: auto; overscroll-behavior: contain;
+    padding: 8px 10px !important; scrollbar-width: thin;
+  }
+  .insights-bar-list { padding: 8px !important; }
+  .insights-bar-list > * + * { margin-top: 6px !important; margin-bottom: 0 !important; }
+  .insights-bar-list > div > div:first-child { font-size: 11px; gap: 4px; }
+  .insights-bar-list > div > div:last-child { height: 5px; margin-top: 3px; }
+  .insights-people-body {
+    display: flex; flex-direction: column; flex: 1 1 0%;
+    min-height: 0; min-width: 0; padding: 6px 8px !important; gap: 5px;
+  }
+  .insights-people-body > * { margin-block: 0 !important; }
+  .insights-people-body > :first-child { flex: 0 0 auto; }
+  .insights-people-body > :first-child label { display: none; }
+  .insights-people-body input { min-height: 28px !important; height: 28px !important; font-size: 11px !important; }
+  .insights-table-frame { display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; min-width: 0; }
+  .insights-table-scroll { overflow: auto; flex: 1 1 0%; min-height: 0; scrollbar-width: thin; overscroll-behavior: contain; }
+  .insights-people-table { min-width: 470px; }
+  .insights-people-table thead { position: sticky; top: 0; z-index: 1; }
+  .insights-people-table th, .insights-people-table td { padding: 5px 7px !important; font-size: 10px !important; }
+  .insights-people-table td:nth-child(2) > div { min-width: 116px !important; gap: 4px !important; }
+  .insights-standard-pagination { display: none; }
+  .insights-compact-pagination {
+    flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    font-size: 10px; font-weight: 600; color: #53677a;
+  }
+  .insights-page-controls { display: flex; align-items: center; gap: 5px; }
+  .insights-page-controls button {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 23px; border: 1px solid #e2e8f0; border-radius: 6px; color: #042c51; background: white;
+  }
+  .insights-page-controls button:hover:not(:disabled) { border-color: #ff5c28; color: #ff5c28; }
+  .insights-page-controls button:disabled { opacity: .4; cursor: not-allowed; }
+}
+/* Short desktop windows and phones use normal page scrolling so controls and
+   records are never clipped. Only the Insights workspace is affected. */
+
+/* Card-local organization controls: no page-wide filtering of employee lists. */
+.insights-list-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 5px;
+  min-width: 0;
+}
+.insights-list-filters > * { min-width: 0; }
+.insights-list-reset { white-space: nowrap; }
+@media (min-width: 1100px) and (min-height: 740px) {
+  .insights-list-filters { flex: 0 0 auto; }
+  .insights-list-filters label { font-size: 10px; line-height: 1.15; margin-bottom: 2px; }
+  .insights-list-filters .insights-list-filter-trigger {
+    height: 28px !important; min-height: 28px !important; padding-inline: 6px !important;
+    font-size: 10px !important; gap: 3px;
+  }
+  .insights-list-filters .sibs-select-dropdown-input {
+    height: auto !important; min-height: 0 !important; font-size: inherit !important;
+  }
+  .insights-list-filters .insights-list-filter-trigger svg { width: 13px; height: 13px; }
+  .insights-list-reset {
+    height: 28px !important; min-height: 28px !important; padding: 0 6px !important;
+    font-size: 10px !important;
+  }
+}
+@media (max-width: 767px) {
+  .insights-list-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Compact empty chart states: center within the available card body rather
+   than using the generic minimum-height empty panel inside a scroll area. */
+.insights-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 120px;
+  padding: 12px 16px;
+  text-align: center;
+}
+.insights-chart-empty-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+  max-width: 420px;
+}
+.insights-chart-empty-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 92, 40, .14);
+  border-radius: 10px;
+  background: rgba(255, 92, 40, .07);
+  color: #ff5c28;
+}
+.insights-chart-empty-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.insights-chart-empty-description {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1100px) and (min-height: 740px) {
+  .insights-chart-empty {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+    padding: 6px 10px;
+  }
+  .insights-chart-empty-content { gap: 4px; }
+  .insights-chart-empty-icon { width: 28px; height: 28px; border-radius: 8px; }
+}
+
+.insights-weekly-stack { display:grid; grid-template-rows:auto auto; gap:8px; min-width:0; min-height:0; }
+@media (min-width:1100px) and (min-height:740px) {
+ .insights-weekly-stack { grid-template-rows:minmax(0,.75fr) minmax(0,1.25fr); }
+}

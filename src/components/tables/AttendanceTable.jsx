@@ -52,7 +52,7 @@ import {
 // notices a tracker update. Continue polling as a safety net for missed events,
 // historical edits, and instances without a working Socket.IO connection.
 const ATTENDANCE_LIVE_REFRESH_MS = 5_000;
-const ATTENDANCE_SOCKET_FALLBACK_MS = 30_000;
+const ATTENDANCE_SOCKET_FALLBACK_MS = 15_000;
 const ATTENDANCE_COUNT_REFRESH_MS = 60_000;
 
 // Keep historical Attendance requests bounded in the HRIS table itself. This
@@ -722,6 +722,7 @@ function InlineDateRangeFilter({ visible }) {
 
 export default function AttendanceTable() {
   const [attendance, setAttendance] = useState([]);
+  const [liveState, setLiveState] = useState({ connected: false, syncedAt: null, delayed: false });
   const [selectedEmployeeAttendance, setSelectedEmployeeAttendance] = useState(null);
 
   const [departmentFilter, setDepartmentFilter] = useState("All");
@@ -1133,6 +1134,7 @@ export default function AttendanceTable() {
     let lastFallbackCheck = Date.now();
     let hasConnectedOnce = socket.connected;
     let subscriptionConfirmed = false;
+    setLiveState({ connected: false, syncedAt: null, delayed: false });
     const requestId = latestRequestIdRef.current + 1;
     latestRequestIdRef.current = requestId;
 
@@ -1241,11 +1243,12 @@ export default function AttendanceTable() {
           department: currentDepartment,
           includeDepartments: false,
           includeAccounts: false,
-          fast: true,
+          fast: !employeeAttendanceView,
         });
 
         if (!isCurrentRequest()) return;
         if (!result?.success) {
+          setLiveState(previous => ({ ...previous, delayed: true }));
           // Retain the last successful page if a background request fails.
           if (!isBackgroundRefresh) {
             setLoadError(result?.message || "Unable to load attendance records. Please try again.");
@@ -1254,6 +1257,15 @@ export default function AttendanceTable() {
         }
 
         const nextRows = Array.isArray(result.data) ? result.data : [];
+        setLiveState(previous => ({ ...previous, syncedAt: Date.now(), delayed: false }));
+        // Keep an open detail view in sync with the same authorized tracker row.
+        // Do not replace it with a different employee or another day's record.
+        setSelectedEmployeeAttendance(previous => {
+          if (!previous) return previous;
+          const key = getAttendanceRowKey(previous, -1);
+          const matching = nextRows.find((row, index) => getAttendanceRowKey(row, index) === key);
+          return matching && !sameAttendanceRows(previous, matching) ? matching : previous;
+        });
         setAttendance((previous) =>
           sameAttendanceRows(previous, nextRows) ? previous : nextRows,
         );
@@ -1272,6 +1284,7 @@ export default function AttendanceTable() {
         syncAttendanceCount(pageInfo, isBackgroundRefresh);
       } catch (err) {
         if (!isCurrentRequest()) return;
+        setLiveState(previous => ({ ...previous, delayed: true }));
         console.error("Fetch attendance error:", err);
         if (!isBackgroundRefresh) {
           setLoadError(err?.message || "Unable to load attendance records. Please try again.");
@@ -1300,6 +1313,7 @@ export default function AttendanceTable() {
       socket.emit("attendance:subscribe", (reply) => {
         if (isCurrentRequest()) {
           subscriptionConfirmed = reply?.subscribed === true;
+          setLiveState(previous => ({ ...previous, connected: subscriptionConfirmed }));
         }
       });
       // The initial page fetch is already running; only refresh on reconnect.
@@ -1308,6 +1322,7 @@ export default function AttendanceTable() {
     };
     const onDisconnect = () => {
       subscriptionConfirmed = false;
+      if (isCurrentRequest()) setLiveState(previous => ({ ...previous, connected: false }));
     };
 
     socket.on("attendance:changed", handleAttendanceEvent);
@@ -1322,7 +1337,9 @@ export default function AttendanceTable() {
     // 5-second fallback if the socket is disconnected or cannot connect.
     const interval = window.setInterval(() => {
       const now = Date.now();
-      const timeout = socket.connected && subscriptionConfirmed
+      // Personal attendance is a small, employee-scoped query. Keep it fresh
+      // even when the company-wide observer misses a tracker outside its sample.
+      const timeout = !employeeAttendanceView && socket.connected && subscriptionConfirmed
         ? ATTENDANCE_SOCKET_FALLBACK_MS
         : ATTENDANCE_LIVE_REFRESH_MS;
       if (now - lastFallbackCheck < timeout) return;
@@ -1337,11 +1354,13 @@ export default function AttendanceTable() {
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleVisibilityChange);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleVisibilityChange);
       socket.off("attendance:changed", handleAttendanceEvent);
       socket.off("attendance-updated", handleAttendanceEvent);
       socket.off("connect", subscribe);
@@ -1360,6 +1379,7 @@ export default function AttendanceTable() {
     accountFilterKey,
     accountFilterQuery,
     attendanceFiltersView,
+    employeeAttendanceView,
     filtersInitialized,
     user?.sibs_id,
     user?.sibsId,
@@ -1453,9 +1473,16 @@ export default function AttendanceTable() {
         style={getAnimationStyle(120)}
       >
         <div className="border-b border-sibs-border p-4 sm:p-5 2xl:p-6 font-jakarta">
-          <h3 className="font-heading text-sm sm:text-base 2xl:text-lg font-bold text-sibs-navy tracking-tight">
-            Attendance Records
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-heading text-sm sm:text-base 2xl:text-lg font-bold text-sibs-navy tracking-tight">
+              Attendance Records
+            </h3>
+            <span className="inline-flex items-center gap-1.5 sibs-text-xs font-semibold text-sibs-muted" role="status">
+              <span className={`h-2 w-2 rounded-full ${liveState.connected && liveState.syncedAt && !liveState.delayed ? "bg-emerald-500" : "bg-amber-500"}`} />
+              {liveState.delayed ? "Sync delayed" : !liveState.syncedAt ? "Synchronizing" : liveState.connected ? "Live updates" : "Auto-refresh"}
+              {liveState.syncedAt && ` · ${new Date(liveState.syncedAt).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true })} PHT`}
+            </span>
+          </div>
           <p className="mt-1 sibs-text-xs 2xl:text-sm font-semibold text-sibs-muted">
             {adminView
               ? "Review employee time entries, work hours, breaks, and approval status."
