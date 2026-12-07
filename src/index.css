@@ -200,6 +200,20 @@
     outline-offset: 2px !important;
   }
 
+  /* Shared searchable SelectDropdown: the outer trigger owns the focus
+     border/halo. Keep the nested text input borderless in every module.
+     Stay in @layer base to override the global important focus outline. */
+  input.sibs-select-dropdown-input,
+  input.sibs-select-dropdown-input:focus,
+  input.sibs-select-dropdown-input:focus-visible {
+    border: 0 none !important;
+    outline: 0 none !important;
+    outline-offset: 0 !important;
+    box-shadow: none !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+  }
+
   /* The status dialog receives programmatic focus for accessibility.
      Do not draw the global orange focus outline around its outer edge;
      interactive buttons retain the normal keyboard focus indicator. */

@@ -382,6 +382,11 @@ export function canAccessPath(user, pathname) {
     return isEmployeeAllowedPath(pathname);
   }
 
+  if (pathMatches(pathname, "/insights")) {
+    if (pathMatches(pathname, "/insights/medical")) return [2, 3, 7].includes(rawAccess);
+    return [1, 2, 3, 7, 10].includes(rawAccess);
+  }
+
   if (pathMatches(pathname, "/dashboard/finance")) {
     return (
       rawAccess === ADMIN_ACCESS.FINANCE ||

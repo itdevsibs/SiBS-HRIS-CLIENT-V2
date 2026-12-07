@@ -108,6 +108,8 @@ const ESEPCoachingPage = lazyWithRetry(() => import("./pages/recruitment/ESEPCoa
 const TrainerMonitoringPage = lazyWithRetry(() => import("./pages/recruitment/TrainerMonitoringPage"));
 const TraineeLearningPage = lazyWithRetry(() => import("./pages/learning/TraineeLearningPage"));
 
+const InsightsPage = lazyWithRetry(() => import("./pages/insights/InsightsPage"));
+
 // Administration
 const DepartmentsPage = lazyWithRetry(() => import("./pages/administration/DepartmentsPage"));
 const OfficeLocationsPage = lazyWithRetry(() => import("./pages/administration/OfficeLocationsPage"));
@@ -300,6 +302,11 @@ function MainApplicationRoutes() {
         path="/approval-requests"
         element={<Navigate to="/approval-request" replace />}
       />
+
+      <Route path="/insights" element={<PrivateRoute><Navigate to="/insights/general" replace /></PrivateRoute>} />
+      <Route path="/insights/general" element={<PrivateRoute><InsightsPage key="general" section="general" /></PrivateRoute>} />
+      <Route path="/insights/timekeeping" element={<PrivateRoute><InsightsPage key="timekeeping" section="timekeeping" /></PrivateRoute>} />
+      <Route path="/insights/medical" element={<PrivateRoute><InsightsPage key="medical" section="medical" /></PrivateRoute>} />
 
       {/* DASHBOARDS */}
       <Route

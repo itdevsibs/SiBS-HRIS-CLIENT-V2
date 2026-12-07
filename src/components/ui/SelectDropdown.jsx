@@ -266,7 +266,7 @@ export default function SelectDropdown({
               setHighlightedIndex(0);
             }}
             onKeyDown={handleKeyNavigation}
-            className={`min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 shadow-none outline-none ring-0 placeholder:text-sibs-muted focus:border-0 focus:outline-none focus:ring-0 ${
+            className={`sibs-select-dropdown-input min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 shadow-none outline-none ring-0 placeholder:text-sibs-muted focus:border-0 focus:outline-none focus:ring-0 ${
               open
                 ? "font-bold text-sibs-navy"
                 : displayLabel

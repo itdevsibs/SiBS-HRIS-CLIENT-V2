@@ -42,6 +42,7 @@ import AdminDashboardWorkforceKpi from "../../../components/Dashboard/HRAdminDas
 import AdminDashboardToast from "../../../components/Dashboard/HRAdminDashboard/AdminDashboardToast";
 import { resolveActivityNavigationTarget } from "../../../lib/utils/Dashboards/AdminDashboard/activityNavigation.js";
 import StatutoryCoveragePanel from "../../../components/Dashboard/shared/StatutoryCoveragePanel";
+import DashboardAbsenteeismPanel from "../../../components/Dashboard/shared/DashboardAbsenteeismPanel";
 const DashboardModalManager = React.lazy(() => import("../../../components/modals/dashboard/AdminDashboardModals").then((m) => ({ default: m.DashboardModalManager })));
 import {
   EMPTY_OVERVIEW,
@@ -654,6 +655,11 @@ export default function AdminDashboardPage() {
             metrics={metricCards}
             onMetricClick={handleMetricClick}
           />
+
+          {!isBodDashboard && (["hr", "hr_admin", "super_admin", "superadmin"].includes(userRole) ||
+            [2, 3, 7].includes(Number(user?.adminAccess ?? user?.admin_access))) ? (
+            <DashboardAbsenteeismPanel />
+          ) : null}
 
           <StatutoryCoveragePanel />
 
