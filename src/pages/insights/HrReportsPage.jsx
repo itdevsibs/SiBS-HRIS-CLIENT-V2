@@ -234,7 +234,16 @@ export default function HrReportsPage(){
   }catch(e){
    if(!controller.signal.aborted&&run===version.current){
     const status=e?.response?.status;
-    setAiError(status===404?"The report snapshot is still unavailable after automatic recovery. Retry the description or generate the report again.":status===429?"SiBS AI is already analyzing this report. Retry the description shortly.":"SiBS AI could not generate the description. Retry when the AI service is available.");
+    const code=e?.response?.data?.code;
+    const messages={
+     HR_REPORT_AI_CONFIGURATION:"SiBS AI report interpretation is not configured or approved. Contact IT support.",
+     HR_REPORT_AI_INSUFFICIENT_AGGREGATE:"SiBS AI requires a report covering at least five employees to protect privacy.",
+     HR_REPORT_AI_AUTHENTICATION:"SiBS AI service authentication failed. Contact IT support.",
+     HR_REPORT_AI_CONNECTION:"SiBS AI could not be reached. Contact IT support if the problem persists.",
+     HR_REPORT_AI_TIMEOUT:"SiBS AI did not respond within the report time limit. Retry the description.",
+     HR_REPORT_AI_RESPONSE:"SiBS AI did not return a valid description. Retry the description."
+    };
+    setAiError(Object.hasOwn(messages,code)?messages[code]:status===404?"The report snapshot is still unavailable after automatic recovery. Retry the description or generate the report again.":status===429?"SiBS AI is already analyzing this report. Retry the description shortly.":"SiBS AI could not generate the description. Retry when the AI service is available.");
    }
   }finally{
    if(aiRequest.current===controller){aiRequest.current=null;if(!controller.signal.aborted&&run===version.current)setAiBusy(false);}
