@@ -255,6 +255,24 @@ function WeeklyHoursAvatar({employee}){
    : <DirectoryAvatarCircle name={String(employee.name||"")} initials={initials(employee.name)}/>}
  </div>;
 }
+const weeklyDutyBadges={
+ on_duty:{label:"On duty",style:"bg-emerald-50 text-emerald-700",dot:"bg-emerald-500 animate-pulse"},
+ on_break:{label:"On break",style:"bg-amber-50 text-amber-700",dot:"bg-amber-500"},
+ completed:{label:"Shift completed",style:"bg-blue-50 text-blue-700",dot:"bg-blue-500"},
+ no_logs:{label:"No logs",style:"bg-slate-100 text-slate-600",dot:"bg-slate-400"},
+ missing_timeout:{label:"Missing time-out",style:"bg-amber-50 text-amber-700",dot:"bg-amber-500"},
+ unverified:{label:"Not verified",style:"bg-slate-100 text-slate-600",dot:"bg-slate-400"},
+};
+function WeeklyDutyBadge({employee,closed,stale}){
+ const status=stale?"unverified":employee.dutyStatus;
+ const badge=weeklyDutyBadges[status]??weeklyDutyBadges.unverified;
+ const label=closed&&status==="completed"?"Completed shift(s)":closed&&status==="no_logs"?"No logs this week":status==="no_logs"?"No logs today":badge.label;
+ return <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 sibs-text-xs font-semibold ${badge.style}`}><span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${badge.dot}`}/>{label}</span>;
+}
+const weeklyClock=value=>{
+ const date=new Date(value);
+ return value&&!Number.isNaN(+date)?date.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true,timeZone:"Asia/Manila"}):"—";
+};
 function WeeklyHours({liveRevision}){
  const [week,setWeek]=useState("");
  const [data,setData]=useState(null);
@@ -286,7 +304,7 @@ function WeeklyHours({liveRevision}){
    <div className="mb-2 flex items-center justify-between gap-1"><button type="button" className="sibs-btn-secondary" disabled={!data} onClick={()=>moveWeek(-1)} aria-label="Previous week"><ChevronLeft size={14}/></button><button type="button" className="sibs-btn-secondary" onClick={()=>{if(week){setData(null);setError(false);setWeek("");}}}>Current week</button><button type="button" className="sibs-btn-secondary" disabled={!data?.closed} onClick={()=>moveWeek(1)} aria-label="Next week"><ChevronRight size={14}/></button></div>
    {error&&<p role="alert" className="sibs-text-xs text-amber-700">Weekly-hours refresh unavailable. {data?"Showing last loaded figures.":""}</p>}
    {!data&&!error&&<SiBSDataLoader variant="compact" title="Loading weekly hours…" description="Verifying Kronos logs, holidays and paid leave."/>}
-   {data?.through&&<p className="mb-2 sibs-text-xs text-sibs-muted">Records checked through {formatDate(data.through)}. {data.closed?"Completed week.":"Future dates are not checked."}</p>}
+   {data?.through&&<p className="mb-2 sibs-text-xs text-sibs-muted">Records checked through {formatDate(data.through)}. {data.closed?"Completed week.":"Live hours update automatically and are provisional until time-out."}{data.asOf&&!data.closed&&<> As of {weeklyClock(data.asOf)} PHT.</>}</p>}
    {data&&(data.missingDates.length>0||data.unidentifiedRecords>0)&&<p className="sibs-text-xs text-amber-700">Incomplete log coverage. Verified hours only; target status is provisional.{data.missingDates.length>0&&<> Dates with incomplete employee coverage: {data.missingDates.map(formatDate).join(" · ")}.</>}{data.unidentifiedRecords>0&&<> {data.unidentifiedRecords} unidentified log(s).</>}</p>}
    {data&&!data.holidayCalendarVerified&&<p role="alert" className="sibs-text-xs text-amber-700">Kronos holiday calendar unavailable. Holiday and paid-leave credits are pending verification; the system will retry automatically.</p>}
    {data?.holidayCalendarVerified&&data.holidays?.length>0&&<div className="mb-2 rounded-lg border border-sibs-border p-2 sibs-text-xs text-sibs-muted"><p className="font-bold text-sibs-navy">Holiday credits · 8h per day</p>{data.holidays.map(h=><p key={h.date}>{formatDate(h.date)} · {h.types.map(t=>t==="LH"?"Legal Holiday":"Special Non-Working Day").join(" / ")} · 8h</p>)}</div>}
@@ -296,13 +314,18 @@ function WeeklyHours({liveRevision}){
     <WeeklyHoursAvatar key={e.profilePictureUrl||"initials"} employee={e}/>
     <div className="min-w-0 flex-1">
     <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 sibs-text-xs font-bold text-sibs-navy"><span className="min-w-0 break-words">{e.name}</span><span className="shrink-0 tabular-nums">{e.verifiedTrackerDates?.length===0&&!(e.totalCreditedSeconds>0)?"Not verified":hours(e.totalCreditedSeconds??e.workedSeconds)} / 40h</span></div>
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1"><WeeklyDutyBadge employee={e} closed={data.closed} stale={error}/>{!error&&e.activeShift?.loginAt&&<span className="sibs-text-xs text-sibs-muted">Time-in: {weeklyClock(e.activeShift.loginAt)}</span>}</div>
     <div className="my-1 h-1.5 rounded-full bg-sibs-border"><div className="h-full rounded-full bg-sibs-orange" style={{width:`${Math.min(100,(e.totalCreditedSeconds??e.workedSeconds)/144000*100)}%`}}/></div>
-    <p className="sibs-text-xs text-sibs-muted">Net work: {e.verifiedTrackerDates?.length===0?"Not verified":hours(e.workedSeconds)}{e.breakSeconds!=null&&e.verifiedTrackerDates?.length!==0?` · Break excluded: ${hours(e.breakSeconds)}`:""} · Holiday credit: {data.holidayCalendarVerified?hours(e.holidayCreditSeconds??0):"Unavailable"}{e.holidayOverlapSeconds?` · Overlap excluded: ${hours(e.holidayOverlapSeconds)}`:""}</p>
-    <p className="sibs-text-xs text-sibs-muted">Paid leave credit: {!data.holidayCalendarVerified||e.paidLeaveCreditSeconds==null?"Unavailable":e.leaveEvidenceVerified!==true&&e.paidLeaveCreditSeconds===0?"Not verified":hours(e.paidLeaveCreditSeconds)}{e.paidLeaveDays>0?` · ${e.paidLeaveDays} full day(s)`:""}{e.paidLeaveOverlapSeconds?` · Overlap excluded: ${hours(e.paidLeaveOverlapSeconds)}`:""}{e.leaveEvidenceVerified!==true?" · Verification incomplete":""}</p>
+    <div className="sibs-text-xs text-sibs-muted">
+     <p><strong className="font-bold text-sibs-navy">Net Work:</strong> {e.verifiedTrackerDates?.length===0?"Not verified":hours(e.workedSeconds)}</p>
+     <p><strong className="font-bold text-sibs-navy">Holiday Credit:</strong> {data.holidayCalendarVerified?hours(e.holidayCreditSeconds??0):"Unavailable"}{e.holidayOverlapSeconds?` · Overlap excluded: ${hours(e.holidayOverlapSeconds)}`:""}</p>
+     <p><strong className="font-bold text-sibs-navy">Paid Leave Credit:</strong> {!data.holidayCalendarVerified||e.paidLeaveCreditSeconds==null?"Unavailable":e.leaveEvidenceVerified!==true&&e.paidLeaveCreditSeconds===0?"Not verified":hours(e.paidLeaveCreditSeconds)}{e.paidLeaveDays>0?` · ${e.paidLeaveDays} full day(s)`:""}{e.paidLeaveOverlapSeconds?` · Overlap excluded: ${hours(e.paidLeaveOverlapSeconds)}`:""}{e.leaveEvidenceVerified!==true?" · Verification incomplete":""}</p>
+     <p><strong className="font-bold text-sibs-navy">{e.status==="In progress"?"In Progress":e.status}:</strong> {e.verifiedTrackerDates?.length===0?"Remaining hours not verified":`${hours(e.remainingSeconds)} ${e.status==="Incomplete"?"remaining based on verified hours":"remaining"}`}{e.unresolvedOpenShifts?` · ${e.unresolvedOpenShifts} unresolved time-out(s) not counted`:""}{e.unverifiedRecords?" · Unverified log(s)":""}</p>
+    </div>
+    {e.activeShift&&<p className="sibs-text-xs font-semibold text-sibs-navy">{error?"Last loaded active shift":"Active shift"}: {hours(e.liveWorkedSeconds??0)} net · Provisional</p>}
     {e.paidLeaveDates?.length>0&&<p className="sibs-text-xs text-sibs-muted">{e.paidLeaveDates.map(formatDate).join(" · ")}</p>}
     {e.excludedLeaveRecords>0&&<p className="sibs-text-xs text-amber-700">Fractional or insufficient-credit leave not counted.</p>}
     {e.missingTrackerDates?.length>0&&<p className="sibs-text-xs text-amber-700">Unverified tracker dates: {e.missingTrackerDates.map(formatDate).join(" · ")}</p>}
-    <p className="sibs-text-xs text-sibs-muted">{e.status} · {e.verifiedTrackerDates?.length===0?"Remaining hours not verified":`${hours(e.remainingSeconds)} ${e.status==="Incomplete"?"remaining based on verified hours":"remaining"}`}{e.openShifts?` · ${e.openShifts} open shift(s) not yet counted`:""}{e.unverifiedRecords?" · Unverified log(s)":""}</p>
     </div>
    </div>)}
   </div>
