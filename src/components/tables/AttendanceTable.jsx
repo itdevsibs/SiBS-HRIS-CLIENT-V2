@@ -44,6 +44,8 @@ import {
   getSiteBadgeClass,
   getAssignedSite,
   getAttendanceInitialDateRange,
+  getAttendanceManilaDateKey,
+  shouldSyncAttendanceDefaultRange,
 } from "../../lib/utils/attendance/attendanceHelpers";
 
 // The Attendance list is a live operational view. Poll only the current page;
@@ -59,10 +61,6 @@ const ATTENDANCE_COUNT_REFRESH_MS = 60_000;
 // protects against old saved filters and manually manipulated picker values.
 const ATTENDANCE_MIN_DATE = "2011-01-01";
 const ATTENDANCE_MAX_DAYS = 31;
-
-function localDateKey(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
 
 function addCalendarDays(dateKey, amount) {
   const date = new Date(`${dateKey}T12:00:00Z`);
@@ -759,12 +757,15 @@ export default function AttendanceTable() {
     setPagination,
     pagination,
     filterValues,
+    setDateRange,
     setPage,
     setCurrentPage,
     handlePageChange,
   } = paginationContext;
 
   const [filtersInitialized, setFiltersInitialized] = useState(false);
+  const [manualDateRange, setManualDateRange] = useState(false);
+  const [attendanceClock, setAttendanceClock] = useState(() => new Date());
   const countCacheRef = useRef(new Map());
   const countCheckedAtRef = useRef(new Map());
 
@@ -809,11 +810,14 @@ export default function AttendanceTable() {
   const canOpenAttendanceDetails = adminView || employeeAttendanceView;
 
   const initialDateRange = useMemo(
-    () => getAttendanceInitialDateRange(employeeAttendanceView),
-    [employeeAttendanceView],
+    () => getAttendanceInitialDateRange(employeeAttendanceView, attendanceClock),
+    [employeeAttendanceView, attendanceClock],
   );
 
-  const todayDateKey = localDateKey();
+  const todayDateKey = getAttendanceManilaDateKey(attendanceClock);
+  const defaultFrom = initialDateRange.dateFrom;
+  const defaultTo = initialDateRange.dateTo;
+  const overnightDefault = !employeeAttendanceView && defaultFrom !== defaultTo;
   const safeDateRange = safeAttendanceDateRange(
     {
       dateFrom: filterValues?.dateFrom || initialDateRange.dateFrom,
@@ -843,6 +847,37 @@ export default function AttendanceTable() {
     // This intentionally runs once per AttendanceTable mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep automatic ranges current even when Attendance stays open overnight.
+  // Explicit historical selections are never changed by the clock.
+  useEffect(() => {
+    const tick = () => {
+      const now = new Date();
+      setAttendanceClock(previous => {
+        const before = getAttendanceInitialDateRange(false, previous);
+        const after = getAttendanceInitialDateRange(false, now);
+        return shouldSyncAttendanceDefaultRange(false, before, after) ? now : previous;
+      });
+    };
+    const timer = window.setInterval(tick, ATTENDANCE_LIVE_REFRESH_MS);
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+
+  useEffect(() => {
+    const next = { dateFrom: defaultFrom, dateTo: defaultTo };
+    if (filtersInitialized && shouldSyncAttendanceDefaultRange(manualDateRange, {
+      dateFrom: filterValues?.dateFrom, dateTo: filterValues?.dateTo,
+    }, next)) {
+      setDateRange?.(next);
+    }
+  }, [filtersInitialized, manualDateRange, defaultFrom, defaultTo,
+      filterValues?.dateFrom, filterValues?.dateTo, setDateRange]);
 
   const safePagination = pagination || {
     currentPage: page || 1,
@@ -962,9 +997,9 @@ export default function AttendanceTable() {
     handleAttendanceSearchSubmit();
   }
 
-  const hasCustomDateRange = Boolean(
-    (filterValues?.dateFrom && filterValues.dateFrom !== initialDateRange.dateFrom) ||
-    (filterValues?.dateTo && filterValues.dateTo !== initialDateRange.dateTo)
+  const hasCustomDateRange = manualDateRange || Boolean(
+    (filterValues?.dateFrom && filterValues.dateFrom !== defaultFrom) ||
+    (filterValues?.dateTo && filterValues.dateTo !== defaultTo)
   );
 
   const hasActiveFilters = Boolean(
@@ -976,24 +1011,28 @@ export default function AttendanceTable() {
 
   function handleAttendanceDateFromChange(value) {
     if (!value) {
-      paginationContext.setDateRange?.(initialDateRange);
+      setManualDateRange(false);
+      if (dateFrom !== defaultFrom || dateTo !== defaultTo) setDateRange?.(initialDateRange);
       return;
     }
     if (!validAttendanceDate(value, todayDateKey)) return;
+    setManualDateRange(true);
     const maximumEnd = addCalendarDays(value, ATTENDANCE_MAX_DAYS - 1);
-    paginationContext.setDateRange?.({
-      dateFrom: value,
-      dateTo: dateTo < value || dateTo > maximumEnd ? value : dateTo,
-    });
+    const nextTo = dateTo < value || dateTo > maximumEnd ? value : dateTo;
+    if (value !== dateFrom || nextTo !== dateTo) {
+      setDateRange?.({ dateFrom: value, dateTo: nextTo });
+    }
   }
 
   function handleAttendanceDateToChange(value) {
     if (!value) {
-      paginationContext.setDateRange?.(initialDateRange);
+      setManualDateRange(false);
+      if (dateFrom !== defaultFrom || dateTo !== defaultTo) setDateRange?.(initialDateRange);
       return;
     }
     if (!validAttendanceDate(value, todayDateKey) || value < dateFrom || value > maximumToDate) return;
-    paginationContext.setDateRange?.({ dateFrom, dateTo: value });
+    setManualDateRange(true);
+    if (value !== dateTo) setDateRange?.({ dateFrom, dateTo: value });
   }
 
   function handleClearAttendanceFilters() {
@@ -1003,7 +1042,8 @@ export default function AttendanceTable() {
     if (departmentFilter !== "All") setDepartmentFilter("All");
     if (accountFilters.length > 0) setAccountFilters([]);
     if (hasCustomDateRange) {
-      paginationContext.setDateRange?.(initialDateRange);
+      setManualDateRange(false);
+      if (dateFrom !== defaultFrom || dateTo !== defaultTo) setDateRange?.(initialDateRange);
     }
     if (page !== 1) goToPage(1);
   }
@@ -1489,6 +1529,11 @@ export default function AttendanceTable() {
               : "Review your time entries, work hours, breaks, and approval status."}
           </p>
 
+          {overnightDefault && !manualDateRange && (
+            <p className="mt-1 sibs-text-xs font-semibold text-sibs-muted">
+              Overnight view: includes yesterday and today until 8:00 AM PHT.
+            </p>
+          )}
           <div className="mt-3.5 2xl:mt-4 flex flex-col gap-3 overflow-visible xl:flex-row xl:items-end">
             <div className="relative w-full min-w-0 xl:min-w-[180px] xl:flex-[1_1_220px] 2xl:min-w-[280px] 2xl:flex-[1_1_360px]">
               <SearchInput
