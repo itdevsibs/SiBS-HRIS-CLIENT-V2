@@ -1,3 +1,4 @@
+import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import {
   useCallback,
   useEffect,
@@ -9,7 +10,6 @@ import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   Briefcase,
-  LoaderCircle,
   RefreshCw,
   Target,
   TrendingDown,
@@ -42,7 +42,6 @@ import TADashboardSkeleton from "../../../components/Dashboard/TADashboard/TADas
 import TADashboardError from "../../../components/Dashboard/TADashboard/TADashboardError";
 import TADashboardToast from "../../../components/Dashboard/TADashboard/TADashboardToast";
 import StatutoryCoveragePanel from "../../../components/Dashboard/shared/StatutoryCoveragePanel";
-import DashboardAbsenteeismPanel from "../../../components/Dashboard/shared/DashboardAbsenteeismPanel";
 
 const TA_ROLES_ENTITY = "ta-dashboard-roles";
 const HIRING_PLAN_ROUTE = "/recruitment/workforce-hiring-overview";
@@ -403,15 +402,12 @@ export default function TADashboardPage() {
           ) : null}
 
           {refreshing ? (
-            <div className="flex items-center justify-end gap-2 text-xs font-bold text-sibs-muted">
-              <LoaderCircle className="h-3.5 w-3.5 animate-spin text-sibs-orange" />
-              Refreshing live recruitment data...
+            <div className="flex justify-end">
+              <SiBSDataLoader variant="inline" className="!w-auto" title="Refreshing live recruitment data…"/>
             </div>
           ) : null}
 
           <TADashboardStats metrics={metricCards} />
-
-                    <DashboardAbsenteeismPanel />
 
           <StatutoryCoveragePanel delay={240} />
 

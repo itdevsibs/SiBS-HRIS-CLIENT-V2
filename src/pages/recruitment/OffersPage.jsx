@@ -1,3 +1,4 @@
+import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import React, {
   useEffect,
   useLayoutEffect,
@@ -251,25 +252,7 @@ function OffersDecisionSkeleton() {
               ))}
             </div>
 
-            <div className="divide-y divide-sibs-border">
-              {Array.from({ length: 6 }).map((_, rowIndex) => (
-                <div
-                  key={`offer-row-skeleton-${rowIndex}`}
-                  className="grid grid-cols-6 gap-4 px-4 py-5"
-                >
-                  {Array.from({ length: 6 }).map((__, cellIndex) => (
-                    <OfferSkeletonBlock
-                      key={`offer-cell-skeleton-${rowIndex}-${cellIndex}`}
-                      className={
-                        cellIndex === 0
-                          ? "h-4 w-4/5"
-                          : "h-4 w-full"
-                      }
-                    />
-                  ))}
-                </div>
-              ))}
-            </div>
+            <SiBSDataLoader title="Updating offer records…" />
           </div>
         </div>
       </section>

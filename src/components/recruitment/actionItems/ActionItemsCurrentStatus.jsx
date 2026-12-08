@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -12,7 +13,7 @@ import { usePagination } from "../../../services/context/PaginationContext.jsx";
 import { formatDate } from "../../../lib/utils/actionItems/actionItemsHelpers.js";
 import { getActionCoverageForRow } from "../../../lib/utils/actionItems/actionItemsCoverageHelpers.js";
 import { WorkforceBodyTd } from "../workforceHiringPlan/WorkforceHiringTablePrimitives.jsx";
-import { TableSkeletonRows, DataCard } from "@/components/ui";
+import { DataCard } from "@/components/ui";
 
 const RECENT_COMPLETED_ACTION_DAYS = 14;
 
@@ -323,7 +324,7 @@ export default function ActionItemsCurrentStatus({ loading: explicitLoading }) {
 
           <tbody className="divide-y divide-sibs-border">
             {isLoading ? (
-              <TableSkeletonRows count={5} columns={14} />
+              <SiBSTableLoadingRow title="Loading action item status…" count={5} columns={14} />
             ) : rows.length ? (
               rows.map((row, index) => {
                 const fillRate = getFillRate(row);

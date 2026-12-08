@@ -1,10 +1,11 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 import React, {
   useEffect,
   useMemo,
 } from "react";
 import { Compass } from "lucide-react";
-import { DataCard, ResponsiveTableShell, TableSkeletonRows } from "@/components/ui";
+import { DataCard, ResponsiveTableShell } from "@/components/ui";
 
 import { useSourcingAnalytics } from "../../../services/context/SourcingContext";
 import { usePagination } from "../../../services/context/PaginationContext";
@@ -314,7 +315,7 @@ export default function SourcingAnalyticsTable({
 
             <tbody className="divide-y divide-sibs-border">
               {loading ? (
-                <TableSkeletonRows count={8} columns={12} />
+                <SiBSTableLoadingRow title="Loading sourcing records…" count={8} columns={12} />
               ) : paginatedData.length > 0 ? (
                 paginatedData.map(
                   (source, index) => (

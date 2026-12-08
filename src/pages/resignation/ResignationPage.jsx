@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
@@ -275,11 +276,7 @@ export default function ResignationPage() {
 
               <tbody>
                 {loading ? (
-                  <tr>
-                    <td colSpan="9" className="p-6 text-center sibs-text-xs font-semibold text-sibs-muted">
-                      Loading...
-                    </td>
-                  </tr>
+                      <SiBSTableLoadingRow columns={9} title="Loading resignation records…" />
                 ) : filteredResignations.length === 0 ? (
                   <TableEmptyRow
                     colSpan={9}

@@ -14,7 +14,7 @@ import portalApi from '../../lib/assessment-admin/portalApi';
 import ModalShell from '../../components/ui/ModalShell';
 import { PageHeaderHero } from '../../components/ui';
 import PageFallback from '../../components/ui/PageFallback';
-import { TableSkeletonRows } from '../../components/ui/TableSkeleton';
+import { SiBSTableLoadingRow } from '../../components/ui/TableSkeleton';
 import CsrFitAssessmentResultModal from '../../components/modals/candidatePipeline/CsrFitAssessmentResultModal';
 import PublicCsrFitAssessmentResultModal from '../../components/modals/publicAssessment/PublicCsrFitAssessmentResultModal';
 // Reuse the same HRIS controls used by Recruitment > Talent Pool.
@@ -662,9 +662,7 @@ export default function PublicAssessmentApplicantsPage({ portalMode = false, onU
                     </tr>
                   </thead>
                   <tbody aria-busy={loading}>
-                    {loading && items.length === 0 && (portalMode
-                      ? <TableSkeletonRows count={6} columns={6} />
-                      : <tr><td colSpan={6} className="px-5 py-12 text-center sibs-text-xs font-semibold text-sibs-secondary">Loading applicants…</td></tr>)}
+                    {loading && items.length === 0 && (<SiBSTableLoadingRow title="Loading applicants…" count={6} columns={6} />)}
                     {!loading && items.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center sibs-text-xs font-semibold text-sibs-secondary">No public assessment applicants found.</td></tr>}
                     {items.map(applicant => <tr
                       key={applicant.id}

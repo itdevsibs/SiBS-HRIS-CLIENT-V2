@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { formatDate, formatDateTime } from "../../../lib/axios/dateFormatter";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
@@ -148,14 +149,7 @@ export default function EmployeeAttritionTable({ data = [], loading = false }) {
 
           <tbody>
             {loading ? (
-              <tr>
-                <td
-                  colSpan="10"
-                  className="h-24 text-center text-sm text-sibs-tertiary-5"
-                >
-                  Loading...
-                </td>
-              </tr>
+                      <SiBSTableLoadingRow columns={10} title="Loading attrition records…" />
             ) : data.length === 0 ? (
               <tr>
                 <td

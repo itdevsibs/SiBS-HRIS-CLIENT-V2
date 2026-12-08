@@ -1,6 +1,7 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React from "react";
 import Header from "../../layout/Header";
-import { Skeleton, MetricGridSkeleton, TableSkeletonRows } from "../../ui";
+import { Skeleton, MetricGridSkeleton } from "../../ui";
 import { WORKFORCE_OVERVIEW_METRIC_LABELS } from "../../../lib/utils/workforceHiringOverview/workforceHiringOverviewConstants";
 
 
@@ -192,7 +193,7 @@ export function WorkforceHiringTableSkeleton() {
         <div className="sibs-data-table-shell overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full table-fixed border-collapse">
             <tbody className="bg-white">
-              <TableSkeletonRows count={6} columns={24} rowHeight="h-7" />
+              <SiBSTableLoadingRow title="Loading workforce accounts…" count={6} columns={24} />
             </tbody>
           </table>
         </div>

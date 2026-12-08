@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React from "react";
 import { RotateCcw } from "lucide-react";
 
@@ -192,11 +193,7 @@ export default function OMRoleHiringStatus({
 
                   <tbody className="divide-y divide-sibs-border">
                     {loading ? (
-                      <tr>
-                        <td colSpan={8} className="px-5 py-12 text-center font-semibold text-sibs-muted">
-                          Loading accessible roles...
-                        </td>
-                      </tr>
+                      <SiBSTableLoadingRow columns={8} title="Loading accessible roles…" />
                     ) : roles.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="px-5 py-12 text-center font-semibold text-sibs-muted">

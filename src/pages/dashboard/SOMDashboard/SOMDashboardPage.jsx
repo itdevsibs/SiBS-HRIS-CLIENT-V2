@@ -20,7 +20,6 @@ import {
 } from "lucide-react";
 
 import Header from "../../../components/layout/Header";
-import DashboardAbsenteeismPanel from "../../../components/Dashboard/shared/DashboardAbsenteeismPanel";
 import RoleDashboardSkeleton from "../../../components/Dashboard/shared/RoleDashboardSkeleton";
 import { PageHeaderHero, MetricCard, StatusBadge } from "../../../components/ui";
 import { getSomDashboardBootstrap } from "../../../lib/axios/getSomDashboard";
@@ -492,8 +491,6 @@ export default function SOMDashboardPage() {
               />
             ))}
           </section>
-
-                    <DashboardAbsenteeismPanel />
 
           <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
             <article className="sibs-page-card-in sibs-card p-5 sm:p-6 font-jakarta" style={{ animationDelay: "240ms", animationFillMode: "both" }}>

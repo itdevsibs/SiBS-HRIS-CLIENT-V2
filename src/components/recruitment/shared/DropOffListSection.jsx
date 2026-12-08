@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -6,7 +7,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { DataCard, TableSkeletonRows } from "@/components/ui";
+import { DataCard } from "@/components/ui";
 
 import {
   formatDropOffDate,
@@ -314,7 +315,7 @@ export default function DropOffListSection({
                       </tr>
                     </thead>
                     <tbody>
-                      <TableSkeletonRows count={6} columns={6} />
+                      <SiBSTableLoadingRow title="Loading drop-off records…" count={6} columns={6} />
                     </tbody>
                   </table>
                 </div>

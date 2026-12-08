@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Clock3, Eye, Pencil } from "lucide-react";
 
@@ -731,16 +732,7 @@ export default function AttritionTable({ reloadKey = 0, onView, onEdit }) {
 
               <tbody key={`${page}-${search}-${statusFilter}-${loading}`}>
                 {loading ? (
-                  Array.from({ length: PAGE_LIMIT }).map((_, index) => (
-                    <tr key={index}>
-                      <td
-                        colSpan={colSpan}
-                        className="border-t border-sibs-border px-5 py-4"
-                      >
-                        <div className="h-5 w-full animate-sibs-pulse rounded bg-gray-200" />
-                      </td>
-                    </tr>
-                  ))
+                    <SiBSTableLoadingRow count={PAGE_LIMIT} columns={colSpan} title="Loading attrition records…" />
                 ) : displayedAttritions.length === 0 ? (
                   <tr>
                     <td

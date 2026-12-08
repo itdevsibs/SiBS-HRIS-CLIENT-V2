@@ -1,0 +1,188 @@
+/* Shared SiBS data loading animation; intentionally independent of skeletons. */
+.sibs-data-loader {
+  --sibs-loader-size: 84px;
+  --sibs-loader-logo: 56px;
+  --sibs-loader-border: 3px;
+  --sibs-loader-title-size: 15px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 220px;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+  font-family: inherit;
+  color: var(--color-sibs-muted, #64748b);
+}
+.sibs-data-loader__mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: var(--sibs-loader-size);
+  height: var(--sibs-loader-size);
+}
+.sibs-data-loader__mark img {
+  display: block;
+  width: var(--sibs-loader-logo);
+  height: var(--sibs-loader-logo);
+  object-fit: contain;
+  border-radius: 25%;
+  animation: sibs-data-loader-pulse 2s ease-in-out infinite;
+}
+.sibs-data-loader__ring {
+  position: absolute;
+  inset: 0;
+  border: var(--sibs-loader-border) solid #e8edf2;
+  border-top-color: var(--color-sibs-orange, #ff5722);
+  border-right-color: var(--color-sibs-orange, #ff5722);
+  border-bottom-color: var(--color-sibs-navy, #082c4d);
+  border-radius: 50%;
+  animation: sibs-data-loader-spin 1.15s linear infinite;
+}
+.sibs-data-loader__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.sibs-data-loader__title {
+  color: var(--color-sibs-navy, #082c4d);
+  font-size: var(--sibs-loader-title-size);
+  font-weight: 700;
+}
+.sibs-data-loader__description { font-size: 12px; }
+.sibs-data-loader__note { font-size: 11px; max-width: 440px; }
+.sibs-data-loader--compact {
+  --sibs-loader-size: 56px;
+  --sibs-loader-logo: 38px;
+  --sibs-loader-border: 2px;
+  --sibs-loader-title-size: 12px;
+  min-height: 104px;
+  padding: 12px 8px;
+  gap: 8px;
+}
+.sibs-data-loader--inline {
+  --sibs-loader-size: 26px;
+  --sibs-loader-logo: 17px;
+  --sibs-loader-border: 2px;
+  --sibs-loader-title-size: 11px;
+  flex: 0 1 auto;
+  min-height: 0;
+  flex-direction: row;
+  justify-content: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.sibs-data-loader--inline .sibs-data-loader__copy {
+  align-items: flex-start;
+  text-align: left;
+  gap: 2px;
+}
+@keyframes sibs-data-loader-spin { to { transform: rotate(360deg); } }
+@keyframes sibs-data-loader-pulse {
+  0%,100% { transform: scale(.96); }
+  50% { transform: scale(1.04); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sibs-data-loader__ring, .sibs-data-loader__mark img { animation: none; }
+}
+
+
+/* Center explicit data loaders in their allocated content area.
+   Keep inline refresh indicators and all skeleton layouts unchanged. */
+.sibs-data-loader--default {
+  align-self: stretch;
+}
+.sibs-data-loader--compact {
+  align-self: stretch;
+}
+
+
+/* Also use the available main content height on shorter screens whenever
+   the shell provides it. Natural scrolling remains available if needed. */
+.insights-main:has(.insights-workspace > .sibs-data-loader--default) {
+  display: flex;
+  flex-direction: column;
+}
+.insights-workspace:has(> .sibs-data-loader--default) {
+  flex: 1 1 auto;
+}
+.insights-workspace > .sibs-data-loader.sibs-data-loader--default {
+  flex: 1 1 auto;
+}
+
+/* Insights makes every direct child except .insights-view non-growing.
+   Override that rule only for the full-content loading state. */
+@media (min-width: 1100px) and (min-height: 740px) {
+  .insights-workspace > .sibs-data-loader.sibs-data-loader--default {
+    flex: 1 1 0%;
+    min-height: 0;
+    margin: 0;
+  }
+}
+
+/* These card bodies otherwise use normal block layout, so their compact
+   loader only centers inside its own minimum height. Keep headers and
+   controls above it and let it occupy the remaining card space. */
+.insights-report-scroll:has(> .sibs-data-loader--compact),
+.hr-report-grid > section:has(> .sibs-data-loader--compact) {
+  display: flex;
+  flex-direction: column;
+}
+.insights-report-scroll:has(> .sibs-data-loader--compact) > :not(.sibs-data-loader),
+.hr-report-grid > section:has(> .sibs-data-loader--compact) > :not(.sibs-data-loader) {
+  flex: 0 0 auto;
+}
+.insights-report-scroll > .sibs-data-loader--compact,
+.hr-report-grid > section > .sibs-data-loader--compact {
+  flex: 1 1 auto;
+}
+
+/* The report generator already has a flex wrapper. Do not let a shared
+   card's alignment rules move the animated mark off center. */
+.hr-report-loading > .sibs-data-loader--default {
+  flex: 1 1 auto;
+  align-self: stretch;
+  margin: 0;
+}
+
+/* Absenteeism modal: center inside the spanning table cell; keep the
+   table layout intact and do not change rows with verified records. */
+td:has(> .sibs-data-loader--compact) {
+  vertical-align: middle;
+  text-align: center;
+}
+
+/* Data-table loading: keep the header and span all visible columns.
+   Width follows the scrollport in wide tables. Non-table skeletons are unaffected. */
+.sibs-table-loading-row > .sibs-table-loading-cell {
+  padding: 0;
+  vertical-align: middle;
+  text-align: center;
+}
+.sibs-table-loading-body {
+  box-sizing: border-box;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  position: sticky;
+  left: 0;
+  width: min(100%, var(--sibs-table-visible-width, 100%));
+  min-height: min(var(--sibs-table-requested-height, 220px),
+    var(--sibs-table-visible-height, 480px), max(120px, 60vh));
+}
+.sibs-table-loading-body > .sibs-data-loader {
+  flex: 1 1 auto;
+  min-height: 0;
+  align-self: stretch;
+  padding: 12px 8px;
+}

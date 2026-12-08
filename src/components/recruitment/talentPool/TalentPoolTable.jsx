@@ -1,7 +1,8 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 import React, { useMemo, useState } from "react";
 import { AlertCircle, UsersRound } from "lucide-react";
-import { DataCard, ResponsiveTableShell, TableSkeletonRows } from "@/components/ui";
+import { DataCard, ResponsiveTableShell } from "@/components/ui";
 import { useTalentPool } from "../../../services/context/TalentPoolContext";
 import PaginationTable from "../../../services/pagination/PaginationTable";
 import {
@@ -265,7 +266,7 @@ export default function TalentPoolTable({
 
                 <tbody key={statusFilter || "All"}>
                   {isLoading ? (
-                    <TableSkeletonRows count={10} columns={6} />
+                    <SiBSTableLoadingRow title="Loading candidate records…" count={10} columns={6} />
                   ) : paginatedCandidates.length > 0 ? (
                     paginatedCandidates.map((candidate) => {
                       const appliedPosition =

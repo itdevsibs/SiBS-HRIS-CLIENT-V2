@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -2079,13 +2080,11 @@ function SixWeekDetailedPerformanceTable({
                   );
                 })
               ) : (
-                <tr>
-                  <DetailTd colSpan={28}>
-                    {loading
-                      ? `Loading ${rangeLabel.toLowerCase()} detailed table...`
-                      : `No ${rangeLabel.toLowerCase()} detailed account rows available.`}
-                  </DetailTd>
-                </tr>
+                loading ? (
+                  <SiBSTableLoadingRow columns={28} title={`Loading ${rangeLabel.toLowerCase()} detailed table…`} />
+                ) : (
+                  <tr><DetailTd colSpan={28}>{`No ${rangeLabel.toLowerCase()} detailed account rows available.`}</DetailTd></tr>
+                )
               )}
             </tbody>
 

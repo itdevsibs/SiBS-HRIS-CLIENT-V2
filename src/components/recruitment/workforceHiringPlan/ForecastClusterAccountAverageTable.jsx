@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Maximize2, Search, X } from "lucide-react";
@@ -20,7 +21,7 @@ import {
   WorkforceMetricWithPercent,
   getWorkforceValueColor,
 } from "./WorkforceHiringTablePrimitives";
-import { DataCard, ResponsiveTableShell, SearchInput, TableSkeletonRows } from "@/components/ui";
+import { DataCard, ResponsiveTableShell, SearchInput } from "@/components/ui";
 
 function safeNumber(value) {
   const numberValue = Number(value || 0);
@@ -388,10 +389,9 @@ function ForecastClusterAccountTableView({
 
           <tbody className="sibs-data-table-body">
             {loading ? (
-              <TableSkeletonRows
+              <SiBSTableLoadingRow title="Loading account forecasts…"
                 count={6}
                 columns={18}
-                cellClassName="border-b border-r border-sibs-border px-2 py-1.5 2xl:px-3 2xl:py-2 align-middle"
               />
             ) : !hasRows ? (
               <tr>

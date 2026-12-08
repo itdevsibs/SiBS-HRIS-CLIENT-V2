@@ -449,7 +449,7 @@ export default function SiBSAssistantLauncher({
                   Ask SiBS AI
                 </p>
                 <p className="text-[11px] font-semibold text-sibs-muted">
-                  HRIS questions & insights · Hermes Agent
+                  HRIS questions & insights · SiBS AI
                 </p>
               </div>
               <ChevronRight

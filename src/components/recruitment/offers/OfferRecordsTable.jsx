@@ -1,8 +1,9 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React from "react";
 import { Eye, Check, X, History, FileText } from "lucide-react";
 import { useOffers } from "../../../services/context/OffersContext";
 import PaginationTable from "../../../services/pagination/PaginationTable";
-import { ResponsiveTableShell, TableSkeletonRows } from "@/components/ui";
+import { ResponsiveTableShell } from "@/components/ui";
 import OfferMobileCards from "./OfferMobileCards";
 import { getStatusClass } from "../../../lib/utils/offers/offerHelpers";
 import {
@@ -199,7 +200,7 @@ export default function OfferRecordsTable({
 
             <tbody>
               {isLoading ? (
-                <TableSkeletonRows count={5} columns={7} />
+                <SiBSTableLoadingRow title="Loading offer records…" count={5} columns={7} />
               ) : displayedOffers.length > 0 ? (
                 displayedOffers.map((offer) => {
                   const approvalStatus = getApprovalStatus(offer);

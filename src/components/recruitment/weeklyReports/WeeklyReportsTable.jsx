@@ -1,6 +1,7 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React from "react";
 import { AlertTriangle, CheckSquare, Eye } from "lucide-react";
-import { DataCard, ResponsiveTableShell, TableSkeletonRows } from "@/components/ui";
+import { DataCard, ResponsiveTableShell } from "@/components/ui";
 import WeeklyReportMobileCard from "./WeeklyReportMobileCard.jsx";
 
 function getReportStatusClass(status) {
@@ -65,7 +66,7 @@ export default function WeeklyReportsTable({ reports, onView, loading = false })
 
             <tbody className="divide-y divide-sibs-border">
               {loading ? (
-                <TableSkeletonRows count={5} columns={6} />
+                <SiBSTableLoadingRow title="Loading weekly reports…" count={5} columns={6} />
               ) : safeReports.length > 0 ? (
                 safeReports.map((report) => {
                   const actionCount = toNumber(report.actionItemsCount);

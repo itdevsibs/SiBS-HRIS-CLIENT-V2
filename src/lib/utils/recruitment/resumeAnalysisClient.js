@@ -17,7 +17,7 @@ export const RESUME_STATUS_META = {
   generating: {
     label: "Generating Questions",
     tone: "bg-purple-50 text-purple-700 border-purple-200",
-    description: "Generating evidence-backed interview questions via Hermes AI.",
+    description: "Generating evidence-backed interview questions via SiBS AI.",
   },
   pending_review: {
     label: "Pending HR Review",

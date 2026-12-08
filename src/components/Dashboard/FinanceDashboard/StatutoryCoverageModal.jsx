@@ -3,12 +3,12 @@ import { createPortal } from "react-dom";
 import {
   AlertCircle,
   CheckCircle2,
-  Loader2,
   ShieldCheck,
   UsersRound,
   WalletCards,
 } from "lucide-react";
 
+import SiBSDataLoader from "../../ui/SiBSDataLoader";
 import ModalShell from "../../ui/ModalShell";
 import SearchInput from "../../ui/SearchInput";
 import { getFinanceStatutoryEmployees } from "../../../lib/axios/getFinanceDashboard";
@@ -475,10 +475,7 @@ export default function StatutoryCoverageModal({
               <div className="relative min-h-[330px]">
                 {loading ? (
                   <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/75 backdrop-blur-[1px]">
-                    <span className="inline-flex items-center gap-2 rounded-lg border border-sibs-border bg-white px-4 py-2 text-xs font-extrabold text-sibs-muted shadow-sm">
-                      <Loader2 className="h-4 w-4 animate-spin text-sibs-orange" />
-                      Loading employees...
-                    </span>
+                    <SiBSDataLoader variant="compact" title="Loading employees…" />
                   </div>
                 ) : null}
 
