@@ -1,33 +1,39 @@
 export const PAGE_LIMIT = 15;
 export const LATE_GRACE_MS = 60 * 1000;
 
-function toLocalDateKey(value) {
-  const date = value instanceof Date ? value : new Date(value);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
+// Use the same calendar as Kronos, regardless of the browser's local timezone.
+const attendanceManilaFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", hourCycle: "h23",
+});
+export const ATTENDANCE_OVERNIGHT_END_HOUR = 8;
 
-  return `${year}-${month}-${day}`;
+function manilaAttendanceParts(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = Object.fromEntries(attendanceManilaFormatter.formatToParts(date).map(({ type, value }) => [type, value]));
+  return { key: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }
 
-export function getAttendanceInitialDateRange(
-  isEmployee,
-  today = new Date(),
-) {
-  const baseDate = today instanceof Date ? today : new Date(today);
+export function getAttendanceManilaDateKey(value = new Date()) {
+  return manilaAttendanceParts(value).key;
+}
 
-  if (!isEmployee) {
-    const dateKey = toLocalDateKey(baseDate);
-    return { dateFrom: dateKey, dateTo: dateKey };
-  }
+function shiftAttendanceDateKey(key, days) {
+  const date = new Date(`${key}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
-  const dateFrom = new Date(baseDate);
-  dateFrom.setDate(dateFrom.getDate() - 13);
+export function getAttendanceInitialDateRange(isEmployee, today = new Date()) {
+  const { key, hour } = manilaAttendanceParts(today);
+  // The administrative default includes overnight tracker dates in the early
+  // morning, while personal attendance retains its inclusive 14-day window.
+  const daysBack = isEmployee ? 13 : hour < ATTENDANCE_OVERNIGHT_END_HOUR ? 1 : 0;
+  return { dateFrom: shiftAttendanceDateKey(key, -daysBack), dateTo: key };
+}
 
-  return {
-    dateFrom: toLocalDateKey(dateFrom),
-    dateTo: toLocalDateKey(baseDate),
-  };
+export function shouldSyncAttendanceDefaultRange(manual, current, next) {
+  return !manual && (current?.dateFrom !== next.dateFrom || current?.dateTo !== next.dateTo);
 }
 
 export function formatNumber(value) {
