@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React from "react";
 import { RotateCcw } from "lucide-react";
 
@@ -193,14 +194,7 @@ export default function TARoleHiringStatus({
 
                   <tbody className="divide-y divide-sibs-border">
                     {loading ? (
-                      <tr>
-                        <td
-                          colSpan={8}
-                          className="px-5 py-12 text-center font-semibold text-sibs-muted"
-                        >
-                          Loading hiring roles...
-                        </td>
-                      </tr>
+                      <SiBSTableLoadingRow columns={8} title="Loading hiring roles…" />
                     ) : roles.length === 0 ? (
                       <tr>
                         <td

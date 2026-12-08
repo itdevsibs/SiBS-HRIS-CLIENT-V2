@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { getWorkforceHiringPlanForecast } from "../../../lib/axios/getWorkforceHiringPlan";
@@ -1588,13 +1589,7 @@ export default function WorkforceHiringAccountsTable({
 
             <tbody>
               {combinedLoading ? (
-                Array.from({ length: 10 }).map((_, index) => (
-                  <tr key={index}>
-                    <BodyTd className="py-2" colSpan={19}>
-                      <div className="h-5 w-full animate-sibs-pulse rounded bg-slate-200" />
-                    </BodyTd>
-                  </tr>
-                ))
+                    <SiBSTableLoadingRow count={10} columns={19} title="Loading workforce records…" />
               ) : visibleRows.length === 0 ? (
                 <tr>
                   <BodyTd

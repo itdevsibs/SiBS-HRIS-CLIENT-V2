@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 import React, { useEffect, useMemo } from "react";
 import {
@@ -8,7 +9,7 @@ import { useOnboarding } from "../../../services/context/OnboardingContext";
 import { usePagination } from "../../../services/context/PaginationContext";
 import OnboardingMobileCardView from "./OnboardingMobileCardView";
 import PaginationTable from "../../../services/pagination/PaginationTable.jsx";
-import { DataCard, ResponsiveTableShell, TableSkeletonRows } from "@/components/ui";
+import { DataCard, ResponsiveTableShell } from "@/components/ui";
 
 const PAGE_SIZE = 8;
 
@@ -209,7 +210,7 @@ export default function OnboardingTable({ onView, loading: propLoading }) {
 
           <tbody className="divide-y divide-sibs-border">
             {loading ? (
-              <TableSkeletonRows count={6} columns={9} />
+              <SiBSTableLoadingRow title="Loading onboarding records…" count={6} columns={9} />
             ) : paginatedData.length === 0 ? (
               <tr>
                 <td colSpan={9} className="px-5 py-12 text-center sibs-text-xs font-bold text-sibs-muted">

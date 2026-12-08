@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import { useActionItems } from "../../../services/context/ActionItemsContext.jsx";
@@ -12,7 +13,7 @@ import {
   sortActionItems,
 } from "../../../lib/utils/actionItems/actionItemsHelpers.js";
 import ActionItemMobileCard from "./ActionItemMobileCard.jsx";
-import { TableSkeletonRows, DataCard } from "@/components/ui";
+import { DataCard } from "@/components/ui";
 
 const ENTITY_KEY = "action-items";
 
@@ -154,7 +155,7 @@ export default function ActionItemsTable() {
           </thead>
           <tbody className="divide-y divide-sibs-border font-jakarta">
             {loading ? (
-              <TableSkeletonRows count={6} columns={8} />
+              <SiBSTableLoadingRow title="Loading action items…" count={6} columns={8} />
             ) : paginatedItems.length ? (
               paginatedItems.map((item, index) => {
                 const systemGenerated = item.systemGenerated || String(item.sourceType || "").toLowerCase().includes("system");

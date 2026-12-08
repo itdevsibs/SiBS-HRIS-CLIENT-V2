@@ -1,7 +1,8 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useState } from "react";
 import { CalendarDays } from "lucide-react";
 import PaginationTable from "@/services/pagination/PaginationTable.jsx";
-import { ResponsiveTableShell, TableSkeletonRows } from "@/components/ui";
+import { ResponsiveTableShell } from "@/components/ui";
 import CandidateExperienceMobileCards from "./CandidateExperienceMobileCards.jsx";
 import { OutcomeBadge, RatingStars, ResponseSourceBadge, SurveyStatusBadge, formatExperienceDate } from "./presentation.jsx";
 
@@ -60,7 +61,7 @@ export default function CandidateExperienceTable({ records = [], onSelect, loadi
           </thead>
           <tbody className="divide-y divide-sibs-border font-jakarta">
             {loading ? (
-              <TableSkeletonRows count={6} columns={9} />
+              <SiBSTableLoadingRow title="Loading candidate experience records…" count={6} columns={9} />
             ) : paginatedRecords.length ? (
               paginatedRecords.map((record, index) => (
                 <tr

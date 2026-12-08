@@ -1,10 +1,11 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { useActionItemsReport } from "../../../services/context/ActionItemsReportContext.jsx";
 import { useActionItems } from "../../../services/context/ActionItemsContext.jsx";
 import { usePagination } from "../../../services/context/PaginationContext.jsx";
 import { WorkforceBodyTd } from "../workforceHiringPlan/WorkforceHiringTablePrimitives.jsx";
-import { TableSkeletonRows, DataCard } from "@/components/ui";
+import { DataCard } from "@/components/ui";
 
 function WeeklyPerformanceMobileCard({ row, index = 0 }) {
   const isTargetMet = Number(row.hired || 0) >= Number(row.targetHires || 0);
@@ -201,7 +202,7 @@ export default function ActionItemsWeeklyPerformance({ loading: explicitLoading 
 
           <tbody className="divide-y divide-sibs-border">
             {isLoading ? (
-              <TableSkeletonRows count={5} columns={14} />
+              <SiBSTableLoadingRow title="Loading weekly performance…" count={5} columns={14} />
             ) : filteredWeeklyPerformanceRows.length ? (
               filteredWeeklyPerformanceRows.map((row, index) => {
                 return (

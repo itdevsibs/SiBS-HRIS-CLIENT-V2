@@ -1,10 +1,10 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React from "react";
 import { AlertTriangle, CheckCircle2, FileText } from "lucide-react";
 import {
   DataCard,
   ResponsiveTableShell,
   TablePagination,
-  TableSkeletonRows,
 } from "@/components/ui";
 
 import PositionMobileCard from "../../recruitment/availablePositions/PositionMobileCard";
@@ -268,7 +268,7 @@ export default function AvailablePositionsTable({
                     className="divide-y divide-sibs-border"
                   >
                     {isLoading ? (
-                      <TableSkeletonRows count={10} columns={8} />
+                      <SiBSTableLoadingRow title="Loading available positions…" count={10} columns={8} />
                     ) : paginatedPositions.length > 0 ? (
                       paginatedPositions.map((position) => {
                         const linkedJd = getAvailablePositionLinkedJd(position);

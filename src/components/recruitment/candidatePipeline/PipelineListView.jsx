@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useMemo, useState } from "react";
 import {
   canScheduleInterview,
@@ -22,7 +23,7 @@ import {
 } from "lucide-react";
 import CandidateAvatar from "./CandidateAvatar";
 import PipelineStageTabs, { PIPELINE_STAGE_TABS } from "./PipelineStageTabs";
-import { DataCard, ResponsiveTableShell, TableSkeletonRows } from "@/components/ui";
+import { DataCard, ResponsiveTableShell } from "@/components/ui";
 import PipelineMobileCard from "./PipelineMobileCard";
 
 function getCandidateActions(candidate) {
@@ -296,7 +297,7 @@ const PipelineListView = ({
 
                   <tbody className="divide-y divide-sibs-border">
                     {isLoading ? (
-                      <TableSkeletonRows count={8} columns={8} />
+                      <SiBSTableLoadingRow title="Loading candidate records…" count={8} columns={8} />
                     ) : (
                       visibleCandidates.map((candidate, index) => {
                         const currentStage =

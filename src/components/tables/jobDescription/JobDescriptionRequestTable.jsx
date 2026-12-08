@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { createSystemDateTimeFormatter } from "@/lib/axios/dateFormatter";
 import React, { useEffect, useState } from "react";
 import {
@@ -13,7 +14,7 @@ import {
 
 import { getJobDescriptionApprovalRequests } from "../../../lib/axios/getApprovalRequest";
 import { usePagination } from "../../../services/context/PaginationContext";
-import { DataCard, ResponsiveTableShell, TablePagination, TableSkeletonRows } from "@/components/ui";
+import { DataCard, ResponsiveTableShell, TablePagination } from "@/components/ui";
 
 const JOB_DESCRIPTION_REQUEST_ENTITY = "job-description-approval-requests";
 
@@ -293,7 +294,7 @@ const JobDescriptionRequestTable = ({ onView }) => {
 
                 <tbody aria-busy={loading ? "true" : undefined}>
                   {loading ? (
-                    <TableSkeletonRows count={15} columns={6} />
+                    <SiBSTableLoadingRow title="Loading job description requests…" count={15} columns={6} />
                   ) : requests.length === 0 ? (
                     <tr>
                       <td

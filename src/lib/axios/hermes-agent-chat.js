@@ -48,13 +48,13 @@ export const sendHermesAgentChat = async ({
   );
 
   if (response.data?.success !== true) {
-    throw new Error(response.data?.message || "Hermes could not complete the request.");
+    throw new Error(response.data?.message || "SiBS AI could not complete the request.");
   }
 
   const reply = response.data?.reply;
 
   if (typeof reply !== "string" || !reply.trim()) {
-    throw new Error("Invalid response from Hermes.");
+    throw new Error("Invalid response from SiBS AI.");
   }
 
   return {

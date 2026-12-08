@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, {
   Fragment,
   useEffect,
@@ -16,7 +17,6 @@ import {
   SearchInput,
   SelectDropdown,
   Skeleton,
-  TableSkeletonRows,
 } from "@/components/ui";
 import {
   formatOverviewNumber,
@@ -2011,7 +2011,7 @@ export default function WorkforceHiringOverviewDetailsTable() {
 
                   <tbody className="bg-white font-jakarta font-medium">
                     {isLoading ? (
-                      <TableSkeletonRows count={6} columns={TABLE_COLUMN_COUNT} rowHeight="h-7" />
+                      <SiBSTableLoadingRow title="Loading workforce accounts…" count={6} columns={TABLE_COLUMN_COUNT} />
                     ) : sortedRows.length === 0 ? (
                       <tr>
                         <td

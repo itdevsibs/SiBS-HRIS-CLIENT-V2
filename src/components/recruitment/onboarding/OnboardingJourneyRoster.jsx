@@ -1,7 +1,8 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import PaginationTable from "@/services/pagination/PaginationTable";
 import { useMemo, useState } from "react";
 import { Award, RotateCcw, Users } from "lucide-react";
-import { DataCard, EmptyStatePanel, ResponsiveTableShell, TablePagination, TableSkeletonRows } from "@/components/ui";
+import { DataCard, EmptyStatePanel, ResponsiveTableShell, TablePagination } from "@/components/ui";
 import { buildOnboardingRoster, filterOnboardingRoster } from "@/lib/utils/journey/onboardingRoster";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 
@@ -141,7 +142,7 @@ export default function OnboardingJourneyRoster({ records, journeys, loading, on
             <caption className="sr-only">Employee onboarding and journey records</caption>
             <thead className="sibs-data-table-head"><tr>{["Employee / Candidate", "Onboarding Status", "Trainer & TA Owner", "Journey Progress", "Milestone Performance", "HR Action"].map((label) => <th key={label} scope="col" className="sibs-data-table-th px-3.5 py-3">{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-sibs-border">
-              {loading ? <TableSkeletonRows count={6} columns={6} /> : visible.length === 0 ? <tr><td colSpan={6}>{empty}</td></tr> : visible.map((row) => <tr key={row.key} {...profileInteraction(row)} className="sibs-data-table-row cursor-pointer focus-visible:outline-2 focus-visible:outline-sibs-orange">
+              {loading ? <SiBSTableLoadingRow title="Loading employee journeys…" count={6} columns={6} /> : visible.length === 0 ? <tr><td colSpan={6}>{empty}</td></tr> : visible.map((row) => <tr key={row.key} {...profileInteraction(row)} className="sibs-data-table-row cursor-pointer focus-visible:outline-2 focus-visible:outline-sibs-orange">
                 <td className="px-3.5 py-3"><button type="button" onClick={() => openProfile(row)} className="text-left font-extrabold text-sibs-navy underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-sibs-orange">{row.name}</button><p className="mt-1 sibs-text-micro font-bold text-sibs-muted">{row.employeeId || row.record?.onboardingId || row.journey?.id || row.record?.id}</p><p className="mt-1 sibs-text-micro text-sibs-muted">{row.role} · {row.account || "Unassigned account"}</p><p className="mt-1 sibs-text-micro text-sibs-muted">{row.site}</p></td>
                 <td className="px-3.5 py-3"><Outcome row={row} /></td>
                 <td className="px-3.5 py-3"><p className="font-bold text-sibs-navy">{row.trainer || "Trainer unassigned"}</p><p className="mt-1 sibs-text-micro text-sibs-muted">Owner: {row.owner || "Unassigned"}</p></td>

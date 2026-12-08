@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -13,7 +14,6 @@ import {
   StatusBadge,
   TableEmptyRow,
   TablePagination,
-  TableSkeletonRows,
 } from "@/components/ui";
 
 function formatTableDate(val) {
@@ -471,10 +471,9 @@ export default function AttritionReportsTable({
 
                 <tbody className="divide-y divide-sibs-border/60 font-jakarta" aria-busy={loading}>
                   {loading ? (
-                    <TableSkeletonRows
+                    <SiBSTableLoadingRow title="Loading attrition records…"
                       columns={12}
                       count={15}
-                      cellClassName="px-2 2xl:px-2.5 py-2.5 2xl:py-3 align-middle"
                     />
                   ) : error ? null : records.length === 0 ? (
                     <TableEmptyRow

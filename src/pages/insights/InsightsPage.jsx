@@ -1,11 +1,12 @@
+import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { createLiveRefreshCoordinator } from "./insightsLiveRefresh.js";
 import "./insights-viewport.css";
-import { Activity, BarChart3, CalendarDays, Clock, HeartHandshake, MapPin, RefreshCw, Users, GraduationCap, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { Activity, BarChart3, Clock, HeartHandshake, MapPin, RefreshCw, Users, GraduationCap, ChevronLeft, ChevronRight } from "lucide-react";
 import Header from "@/components/layout/Header";
 import PageHeaderHero from "@/components/ui/PageHeaderHero";
-import MetricCard, { MetricGrid } from "@/components/ui/MetricCard";
+import { MetricGrid } from "@/components/ui/MetricCard";
 import { MetricCardSkeleton } from "@/components/ui/MetricCardSkeleton";
 import SearchInput from "@/components/ui/SearchInput";
 import SelectDropdown from "@/components/ui/SelectDropdown";
@@ -14,7 +15,8 @@ import StatusFilterTabs from "@/components/ui/StatusFilterTabs";
 import EmptyStatePanel from "@/components/ui/EmptyStatePanel";
 import DirectoryAvatarCircle from "@/components/ui/DirectoryAvatarCircle";
 import api from "@/lib/axios/api-template";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
+import HrReportsPage from "./HrReportsPage.jsx";
 import { useUser } from "@/services/context/UserContext";
 import { canAccessPath } from "@/config/accessControl";
 
@@ -35,18 +37,6 @@ function formatBirthday(value){
  if(!/^\d{2}-\d{2}$/.test(value||""))return "—";
  return new Date(`2000-${value}T00:00:00Z`).toLocaleDateString("en-US",{month:"long",day:"numeric",timeZone:"UTC"});
 }
-function Metric({ label, value, note, icon: Icon = BarChart3, tone = "orange" }) {
-  return (
-    <MetricCard
-      label={label}
-      value={number(value)}
-      description={note || (value == null ? "Source unavailable" : "Verified source records")}
-      icon={Icon}
-      tone={tone}
-    />
-  );
-}
-
 function ReportHeader({ title, note }) {
   return (
     <div className="insights-report-header border-b border-sibs-border p-4 sm:p-5 2xl:p-6">
@@ -256,6 +246,15 @@ function General({data:d}){
   </div>
  </div>;
 }
+function WeeklyHoursAvatar({employee}){
+ const url=String(employee.profilePictureUrl||"").trim();
+ const [failedUrl,setFailedUrl]=useState("");
+ return <div className="flex h-9 w-9 shrink-0 items-center justify-center" aria-hidden="true">
+  {url&&failedUrl!==url
+   ? <img src={url} alt="" loading="lazy" decoding="async" onError={()=>setFailedUrl(url)} className="h-9 w-9 rounded-full border border-sibs-border object-cover"/>
+   : <DirectoryAvatarCircle name={String(employee.name||"")} initials={initials(employee.name)}/>}
+ </div>;
+}
 function WeeklyHours({liveRevision}){
  const [week,setWeek]=useState("");
  const [data,setData]=useState(null);
@@ -282,36 +281,39 @@ function WeeklyHours({liveRevision}){
  const moveWeek=n=>{if(!data)return;const date=new Date(data.from+"T00:00:00Z");date.setUTCDate(date.getUTCDate()+n*7);setData(null);setError(false);setWeek(date.toISOString().slice(0,10));};
  const hours=s=>{const minutes=Math.floor(s/60);return `${Math.floor(minutes/60)}h ${String(minutes%60).padStart(2,"0")}m`;};
  return <section className={reportPanel}>
-  <ReportHeader title="Managers & SOM · Weekly hours" note={data?`${formatDate(data.from)} – ${formatDate(data.to)} · 40 hours, Monday to Sunday · 1h break excluded per shift`:"40 hours, Monday to Sunday · 1h break excluded per shift"}/>
+  <ReportHeader title="Flexible Schedule · Weekly hours" note={data?`${formatDate(data.from)} – ${formatDate(data.to)} · 40 hours, Monday to Sunday · 1h break excluded per shift`:"40 hours, Monday to Sunday · 1h break excluded per shift"}/>
   <div className="insights-report-scroll p-3" tabIndex={0} aria-label="Weekly hours progress">
    <div className="mb-2 flex items-center justify-between gap-1"><button type="button" className="sibs-btn-secondary" disabled={!data} onClick={()=>moveWeek(-1)} aria-label="Previous week"><ChevronLeft size={14}/></button><button type="button" className="sibs-btn-secondary" onClick={()=>{if(week){setData(null);setError(false);setWeek("");}}}>Current week</button><button type="button" className="sibs-btn-secondary" disabled={!data?.closed} onClick={()=>moveWeek(1)} aria-label="Next week"><ChevronRight size={14}/></button></div>
    {error&&<p role="alert" className="sibs-text-xs text-amber-700">Weekly-hours refresh unavailable. {data?"Showing last loaded figures.":""}</p>}
-   {!data&&!error&&<p role="status" className="sibs-text-xs text-sibs-muted">Loading verified Kronos logs and holidays…</p>}
-   {data&&(data.missingDates.length>0||data.unidentifiedRecords>0)&&<p className="sibs-text-xs text-amber-700">Incomplete log coverage. Verified hours only; target status is provisional.</p>}
-   {data&&!data.holidayCalendarVerified&&<p role="alert" className="sibs-text-xs text-amber-700">Holiday calendar unavailable. Credited hours and target status are incomplete.</p>}
+   {!data&&!error&&<SiBSDataLoader variant="compact" title="Loading weekly hours…" description="Verifying Kronos logs, holidays and paid leave."/>}
+   {data?.through&&<p className="mb-2 sibs-text-xs text-sibs-muted">Records checked through {formatDate(data.through)}. {data.closed?"Completed week.":"Future dates are not checked."}</p>}
+   {data&&(data.missingDates.length>0||data.unidentifiedRecords>0)&&<p className="sibs-text-xs text-amber-700">Incomplete log coverage. Verified hours only; target status is provisional.{data.missingDates.length>0&&<> Dates with incomplete employee coverage: {data.missingDates.map(formatDate).join(" · ")}.</>}{data.unidentifiedRecords>0&&<> {data.unidentifiedRecords} unidentified log(s).</>}</p>}
+   {data&&!data.holidayCalendarVerified&&<p role="alert" className="sibs-text-xs text-amber-700">Kronos holiday calendar unavailable. Holiday and paid-leave credits are pending verification; the system will retry automatically.</p>}
    {data?.holidayCalendarVerified&&data.holidays?.length>0&&<div className="mb-2 rounded-lg border border-sibs-border p-2 sibs-text-xs text-sibs-muted"><p className="font-bold text-sibs-navy">Holiday credits · 8h per day</p>{data.holidays.map(h=><p key={h.date}>{formatDate(h.date)} · {h.types.map(t=>t==="LH"?"Legal Holiday":"Special Non-Working Day").join(" / ")} · 8h</p>)}</div>}
-   {data?.employees.length===0&&<p className="sibs-text-xs text-sibs-muted">No Managers or SOMs found.</p>}
-   {data?.employees.map(e=><div key={e.sibsId} className="mb-2 rounded-lg border border-sibs-border bg-sibs-surface p-2">
-    <div className="flex items-baseline justify-between gap-2 sibs-text-xs font-bold text-sibs-navy"><span>{e.name}</span><span className="shrink-0 tabular-nums">{hours(e.totalCreditedSeconds??e.workedSeconds)} / 40h</span></div>
+   {data?.employees.some(e=>e.leaveEvidenceVerified!==true)&&<p role="alert" className="mb-2 sibs-text-xs text-amber-700">Some paid-leave records or historical credit deductions could not be verified. Affected weekly totals are incomplete.</p>}
+   {data?.employees.length===0&&<p className="sibs-text-xs text-sibs-muted">No eligible weekly-hours employees found.</p>}
+   {data?.employees.map(e=><div key={e.sibsId} className="mb-2 flex items-start gap-2 rounded-lg border border-sibs-border bg-sibs-surface p-2">
+    <WeeklyHoursAvatar key={e.profilePictureUrl||"initials"} employee={e}/>
+    <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 sibs-text-xs font-bold text-sibs-navy"><span className="min-w-0 break-words">{e.name}</span><span className="shrink-0 tabular-nums">{e.verifiedTrackerDates?.length===0&&!(e.totalCreditedSeconds>0)?"Not verified":hours(e.totalCreditedSeconds??e.workedSeconds)} / 40h</span></div>
     <div className="my-1 h-1.5 rounded-full bg-sibs-border"><div className="h-full rounded-full bg-sibs-orange" style={{width:`${Math.min(100,(e.totalCreditedSeconds??e.workedSeconds)/144000*100)}%`}}/></div>
-    <p className="sibs-text-xs text-sibs-muted">Net work: {hours(e.workedSeconds)}{e.breakSeconds!=null?` · Break excluded: ${hours(e.breakSeconds)}`:""} · Holiday credit: {data.holidayCalendarVerified?hours(e.holidayCreditSeconds??0):"Unavailable"}{e.holidayOverlapSeconds?` · Overlap excluded: ${hours(e.holidayOverlapSeconds)}`:""}</p>
-    <p className="sibs-text-xs text-sibs-muted">{e.status} · {hours(e.remainingSeconds)} remaining{e.openShifts?` · ${e.openShifts} open shift(s) not yet counted`:""}{e.unverifiedRecords?" · Unverified log(s)":""}</p>
+    <p className="sibs-text-xs text-sibs-muted">Net work: {e.verifiedTrackerDates?.length===0?"Not verified":hours(e.workedSeconds)}{e.breakSeconds!=null&&e.verifiedTrackerDates?.length!==0?` · Break excluded: ${hours(e.breakSeconds)}`:""} · Holiday credit: {data.holidayCalendarVerified?hours(e.holidayCreditSeconds??0):"Unavailable"}{e.holidayOverlapSeconds?` · Overlap excluded: ${hours(e.holidayOverlapSeconds)}`:""}</p>
+    <p className="sibs-text-xs text-sibs-muted">Paid leave credit: {!data.holidayCalendarVerified||e.paidLeaveCreditSeconds==null?"Unavailable":e.leaveEvidenceVerified!==true&&e.paidLeaveCreditSeconds===0?"Not verified":hours(e.paidLeaveCreditSeconds)}{e.paidLeaveDays>0?` · ${e.paidLeaveDays} full day(s)`:""}{e.paidLeaveOverlapSeconds?` · Overlap excluded: ${hours(e.paidLeaveOverlapSeconds)}`:""}{e.leaveEvidenceVerified!==true?" · Verification incomplete":""}</p>
+    {e.paidLeaveDates?.length>0&&<p className="sibs-text-xs text-sibs-muted">{e.paidLeaveDates.map(formatDate).join(" · ")}</p>}
+    {e.excludedLeaveRecords>0&&<p className="sibs-text-xs text-amber-700">Fractional or insufficient-credit leave not counted.</p>}
+    {e.missingTrackerDates?.length>0&&<p className="sibs-text-xs text-amber-700">Unverified tracker dates: {e.missingTrackerDates.map(formatDate).join(" · ")}</p>}
+    <p className="sibs-text-xs text-sibs-muted">{e.status} · {e.verifiedTrackerDates?.length===0?"Remaining hours not verified":`${hours(e.remainingSeconds)} ${e.status==="Incomplete"?"remaining based on verified hours":"remaining"}`}{e.openShifts?` · ${e.openShifts} open shift(s) not yet counted`:""}{e.unverifiedRecords?" · Unverified log(s)":""}</p>
+    </div>
    </div>)}
   </div>
  </section>;
 }
 function Timekeeping({data:d,liveRevision}){
  return <div className="insights-view insights-timekeeping">
-  <div className="insights-metrics"><MetricGrid columns={4}>
-   <Metric label="Recorded time-in today" value={d.present} note="Fixed-duty employees only" icon={Clock} tone="green"/>
-   <Metric label="Without time-in today" value={d.withoutTimeIn?.length} note="Fixed-duty employees only; not an absence count" icon={AlertCircle} tone="amber"/>
-   <Metric label="Filed leave for the day" value={d.filedLeave?.length} icon={CalendarDays} tone="indigo"/>
-   <Metric label="Accumulated leave credits" value={d.credits?.total} note={`${number(d.credits?.verified)} of ${number(d.credits?.expected)} balances available; subtotal if incomplete`}/>
-  </MetricGrid></div>
-  <p className="insights-coverage sibs-text-xs font-semibold text-sibs-muted">Leave credit coverage: {number(d.credits?.verified)} of {number(d.credits?.expected)} balances available; subtotal if incomplete.</p>
+  <p className="insights-coverage sibs-text-xs font-semibold text-sibs-muted">Accumulated leave credits: <span className="font-extrabold tabular-nums text-sibs-navy">{number(d.credits?.total)}</span> · Leave credit coverage: {number(d.credits?.verified)} of {number(d.credits?.expected)} balances available; subtotal if incomplete.</p>
   <div className="insights-report-grid insights-timekeeping-grid">
-  <div className="insights-weekly-stack"><Bars title="Timekeeping and leave overview" note="Time-in counts cover fixed-duty staff; leave counts include eligible Managers and SOMs." rows={d.present!=null&&d.withoutTimeIn!=null&&d.filedLeave!=null?[{label:"Recorded time-in",value:d.present},{label:"No recorded time-in",value:d.withoutTimeIn.length},{label:"Filed leave",value:d.filedLeave.length},{label:"Approved leave",value:d.approvedLeave}]:null}/><WeeklyHours liveRevision={liveRevision}/></div>
-  <People title="Employees without a time-in today" rows={d.withoutTimeIn} note="Fixed-duty employees with no recorded time-in; Managers and SOMs excluded."/>
+  <div className="insights-weekly-stack"><Bars title="Timekeeping and leave overview" note="Time-in counts cover fixed-duty staff; leave counts include eligible weekly-hours employees." rows={d.present!=null&&d.withoutTimeIn!=null&&d.filedLeave!=null?[{label:"Recorded time-in",value:d.present},{label:"No recorded time-in",value:d.withoutTimeIn.length},{label:"Filed leave",value:d.filedLeave.length},{label:"Approved leave",value:d.approvedLeave}]:null}/><WeeklyHours liveRevision={liveRevision}/></div>
+  <People title="Employees without a time-in today" rows={d.withoutTimeIn} note="Fixed-duty employees with no recorded time-in; weekly-hours employees excluded."/>
   <People title="Employees with filed leave for the day" rows={d.filedLeave} note="Employees with leave records covering today" extra="status" extraLabel="Leave status"/>
   </div>
  </div>;
@@ -328,6 +330,10 @@ function Medical({data:d}){
  </div>;
 }
 export default function InsightsPage({ section }) {
+  const location = useLocation();
+  const { user } = useUser();
+  const reportMode=section==="timekeeping"&&new URLSearchParams(location.search).get("view")==="hr-reports";
+  if(reportMode&&canAccessPath(user,"/insights/timekeeping"))return <HrReportsPage/>;
   // A new route must never render the previous section's data or errors.
   return <InsightsSection key={section} section={section} />;
 }
@@ -427,6 +433,8 @@ function InsightsSection({ section }) {
     .filter(([key]) => canAccessPath(user, `/insights/${key}`))
     .map(([key, item]) => ({ key, label: item.title, icon: item.icon }));
 
+  if(canAccessPath(user,"/insights/timekeeping"))tabs.push({key:"hr-reports",label:"HR Reports and Automation",icon:BarChart3});
+
   return (
     <div className="sibs-dashboard-shell">
       <div className="shrink-0"><Header /></div>
@@ -452,7 +460,7 @@ function InsightsSection({ section }) {
           /></div>
           <section className={`${panel} insights-tabs`}>
             <StatusFilterTabs tabs={tabs} activeValue={section}
-              onChange={key => navigate(`/insights/${key}`)} layoutId="insightsSectionIndicator" />
+              onChange={key => navigate(key==="hr-reports"?"/insights/timekeeping?view=hr-reports":`/insights/${key}`)} layoutId="insightsSectionIndicator" />
           </section>
           {section === "medical" && <section className={`${panel} insights-filters p-4 sm:p-5 2xl:p-6`}>
             <div className="insights-filter-grid grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_auto]">
@@ -471,16 +479,16 @@ function InsightsSection({ section }) {
             </div>
           )}
           {(state.loading || state.filterKey !== filterKey) && !visibleData && (
-            <div role="status" aria-label="Loading verified report data" className="space-y-4">
-              {section !== "general" && (
+            section === "medical" ? (
+              <div role="status" aria-label="Loading verified report data" className="space-y-4">
                 <MetricGrid columns={4}>
                   {Array.from({ length: 4 }, (_, i) => <MetricCardSkeleton key={i} delay={i * 60} />)}
                 </MetricGrid>
-              )}
-              <p className="sibs-text-xs font-semibold text-sibs-muted">Loading verified report data…</p>
-            </div>
+                <p className="sibs-text-xs font-semibold text-sibs-muted">Loading verified report data…</p>
+              </div>
+            ) : <SiBSDataLoader title="Loading verified report data…"/>
           )}
-          {state.loading && visibleData && <p role="status" className="insights-message sibs-text-xs font-semibold text-sibs-muted">Refreshing verified report data…</p>}
+          {state.loading && visibleData && <div className="insights-message"><SiBSDataLoader variant="inline" title="Refreshing verified report data…"/></div>}
           {visibleData && <View data={visibleData} liveRevision={liveRevision} />}
         </div>
       </main>

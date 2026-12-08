@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useEffect, useMemo } from "react";
 import {
   AlertTriangle,
@@ -14,7 +15,6 @@ import {
   DataCard,
   ResponsiveTableShell,
   TablePagination,
-  TableSkeletonRows,
 } from "@/components/ui";
 import {
   getHiringNeedsDateOrWeek,
@@ -292,10 +292,9 @@ export default function HiringNeedsTable({
                   className="divide-y divide-sibs-border"
                 >
                   {loading ? (
-                    <TableSkeletonRows
+                    <SiBSTableLoadingRow title="Loading hiring needs…"
                       count={Math.min(limit || 8, 10)}
                       columns={9}
-                      cellClassName="px-2.5 py-3 2xl:px-4 2xl:py-3.5 align-middle"
                     />
                   ) : paginatedData.length > 0 ? (
                     paginatedData.map((item, index) => {

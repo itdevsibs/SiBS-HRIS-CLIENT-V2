@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FileText } from "lucide-react";
 
@@ -974,16 +975,7 @@ export default function ResignationTable({
 
                 <tbody key={`${currentPage}-${loading}-${totalRecords}`}>
                   {loading ? (
-                    Array.from({ length: PAGE_LIMIT }).map((_, index) => (
-                      <tr key={index}>
-                        <td
-                          colSpan={8}
-                          className="border-t border-sibs-border-subtle px-3 2xl:px-4 py-2 2xl:py-2.5"
-                        >
-                          <div className="h-5 w-full animate-sibs-pulse rounded bg-slate-200" />
-                        </td>
-                      </tr>
-                    ))
+                    <SiBSTableLoadingRow count={PAGE_LIMIT} columns={8} title="Loading resignation records…" />
                   ) : paginatedData.length === 0 ? (
                     <tr>
                       <td

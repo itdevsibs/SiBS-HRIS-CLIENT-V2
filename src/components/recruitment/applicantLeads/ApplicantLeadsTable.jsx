@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 import React, { useMemo, useState } from "react";
 import {
@@ -16,7 +17,6 @@ import {
   ConfirmModal,
   DataCard,
   ResponsiveTableShell,
-  TableSkeletonRows,
 } from "@/components/ui";
 import ApplicantLeadStatusBadge from "./ApplicantLeadStatusBadge";
 import ApplicantLeadMobileCard from "./ApplicantLeadMobileCard";
@@ -233,7 +233,7 @@ export default function ApplicantLeadsTable({
 
             <tbody className="divide-y divide-sibs-border bg-white">
               {isLoading ? (
-                <TableSkeletonRows count={6} columns={isConvertedApplicantTab ? 4 : 5} />
+                <SiBSTableLoadingRow title="Loading applicant leads…" count={6} columns={isConvertedApplicantTab ? 4 : 5} />
               ) : errorMessage ? (
                 <tr>
                   <td colSpan={isConvertedApplicantTab ? 4 : 5} className="px-5 py-8 text-center text-xs text-red-500 font-bold">

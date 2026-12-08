@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 /**
  * @deprecated Legacy User Management Page.
  * Superseded by src/pages/Settings/UserSettingsPage.jsx and the unified /settings/users route.
@@ -1124,14 +1125,7 @@ export default function UserManagementPage() {
 
                     <tbody>
                       {pageLoading ? (
-                        <tr>
-                          <td
-                            colSpan="9"
-                            className="p-6 text-center text-sm font-semibold text-sibs-muted"
-                          >
-                            Loading users...
-                          </td>
-                        </tr>
+                      <SiBSTableLoadingRow columns={9} title="Loading users…" />
                       ) : filteredUsers.length === 0 ? (
                         <TableEmptyRow
                           colSpan={9}

@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -19,7 +20,6 @@ import {
   StatusFilterTabs,
   TableEmptyRow,
   TablePagination,
-  TableSkeletonRows,
 } from "@/components/ui";
 
 const JOB_DESCRIPTION_ENTITY = "job-descriptions";
@@ -965,7 +965,7 @@ export default function JobDescriptionTable({
                     className="divide-y divide-sibs-border"
                   >
                     {loading ? (
-                      <TableSkeletonRows
+                      <SiBSTableLoadingRow title="Loading job description records…"
                         count={PAGE_LIMIT}
                         columns={5}
                       />

@@ -1489,6 +1489,7 @@ export default function Sidebar() {
     { name: "General Employee Data", icon: Users, path: "/insights/general", allowedUsers: [1, 2, 3, 7, 10] },
     { name: "Timekeeping and Leave Data", icon: Clock, path: "/insights/timekeeping", allowedUsers: [1, 2, 3, 7, 10] },
     { name: "Medical Data (CHWCP)", icon: HeartHandshake, path: "/insights/medical", allowedUsers: [2, 3, 7] },
+    { name: "HR Reports and Automation", icon: BarChart3, path: "/insights/timekeeping", to: "/insights/timekeeping?view=hr-reports", reportView: true, allowedUsers: [1, 2, 3, 7, 10] },
   ];
   const financeMenu = [
     { name: "Costs", icon: DollarSign, path: "/costs", allowedUsers: [4, 5, 6, 7, 10] },
@@ -1620,8 +1621,11 @@ export default function Sidebar() {
     getVisibleItems(items).map((item, index) => {
       const Icon = item.icon;
 
-      const isActive =
-        pathname === item.path || pathname.startsWith(`${item.path}/`);
+      const isPathActive = pathname === item.path || pathname.startsWith(`${item.path}/`);
+      const isHrReports = pathname === "/insights/timekeeping" && new URLSearchParams(location.search).get("view") === "hr-reports";
+      const isActive = item.path === "/insights/timekeeping"
+        ? isPathActive && Boolean(item.reportView) === isHrReports
+        : isPathActive;
 
       const sidebarNotification =
         item.notificationKey && typeof getNotification === "function"
@@ -1663,7 +1667,7 @@ export default function Sidebar() {
       return (
         <Link
           key={`${item.name}-${index}`}
-          to={item.path}
+          to={item.to || item.path}
           draggable={false}
           aria-current={isActive ? "page" : undefined}
           onDragStart={(event) => event.preventDefault()}

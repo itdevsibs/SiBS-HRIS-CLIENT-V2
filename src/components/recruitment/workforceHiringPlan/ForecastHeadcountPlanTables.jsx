@@ -1,3 +1,4 @@
+import { SiBSTableLoadingRow } from "@/components/ui/TableSkeleton";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -7,7 +8,7 @@ import {
 import { getWorkforceHiringPlanForecast } from "../../../lib/axios/getWorkforceHiringPlan";
 import { useWorkforceHiring } from "../../../services/context/WorkforceHiringContext";
 import ForecastWeekAccountDetailsModal from "./ForecastWeekAccountDetailsModal";
-import { DataCard, ResponsiveTableShell, TableSkeletonRows } from "@/components/ui";
+import { DataCard, ResponsiveTableShell } from "@/components/ui";
 import {
   WORKFORCE_BOLD_NUMBER_CLASS,
   WORKFORCE_SECONDARY_NUMBER_CLASS,
@@ -1202,10 +1203,9 @@ export default function ForecastHeadcountPlanTable({
                         </tr>
                       ))
                     ) : forecastData.loading ? (
-                      <TableSkeletonRows
+                      <SiBSTableLoadingRow title="Loading headcount forecasts…"
                         count={6}
                         columns={17}
-                        cellClassName="border-b border-r border-sibs-border px-2 py-1.5 2xl:px-3 2xl:py-2 align-middle"
                       />
                     ) : (
                       <tr>
