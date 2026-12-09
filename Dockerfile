@@ -14,16 +14,20 @@ COPY . .
 
 ARG VITE_API_URL
 ARG VITE_APP_NAME
+ARG HRIS_BUILD_ID=manual
 
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_APP_NAME=$VITE_APP_NAME
+ENV HRIS_BUILD_ID=$HRIS_BUILD_ID
 
-RUN npm run build
+RUN node --test build-tools/production-assets-check.mjs && npm run build && node build-tools/verify-dist.mjs
 
 FROM nginx:alpine AS runner
 
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY build-tools/smoke-nginx.sh /tmp/smoke-nginx.sh
+RUN sh /tmp/smoke-nginx.sh && rm /tmp/smoke-nginx.sh
 
 EXPOSE 80
 

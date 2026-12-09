@@ -14,24 +14,9 @@ import { isStandalonePublicRoute, isPublicApplicationHostname, normalizePath } f
 import "./index.css";
 import { startAnimatedHrisFavicon } from "./lib/utils/animatedFavicon.js";
 
-function lazyWithRetry(componentImport) {
-  return lazy(async () => {
-    const pageHasAlreadyBeenForceRefreshed = JSON.parse(
-      window.sessionStorage.getItem("sibs-page-has-been-force-refreshed") || "false"
-    );
+import { installChunkRecovery, loadRouteWithRecovery } from "./lib/utils/routeChunkRecovery.js";
 
-    try {
-      return await componentImport();
-    } catch (error) {
-      if (!pageHasAlreadyBeenForceRefreshed) {
-        window.sessionStorage.setItem("sibs-page-has-been-force-refreshed", "true");
-        window.location.reload();
-        return { default: () => null };
-      }
-      throw error;
-    }
-  });
-}
+const lazyWithRetry = (componentImport) => lazy(() => loadRouteWithRecovery(componentImport));
 
 const PublicInterviewDateSelectionPage = lazyWithRetry(() =>
   import("./pages/recruitment/candidate-pipeline/PublicInterviewDateSelectionPage.jsx")
@@ -259,6 +244,8 @@ export function StandalonePublicApp() {
 /* =====================================================
    BOOTSTRAP
 ===================================================== */
+
+installChunkRecovery();
 
 const pathname = window.location.pathname;
 const hostname = window.location.hostname;

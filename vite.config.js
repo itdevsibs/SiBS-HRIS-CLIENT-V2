@@ -3,6 +3,13 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath, URL } from "node:url";
 
+// Jenkins supplies a commit/build identifier; manual Docker builds use their
+// own fallback. Public assets retain their existing URLs.
+const releaseId = process.env.HRIS_BUILD_ID;
+if (releaseId && !/^[A-Za-z0-9_-]{1,100}$/.test(releaseId)) {
+  throw new Error("Invalid HRIS_BUILD_ID");
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
@@ -23,6 +30,8 @@ export default defineConfig({
   },
 
   build: {
+    manifest: true,
+    assetsDir: releaseId ? `assets/releases/${releaseId}` : "assets",
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
       output: {

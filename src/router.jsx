@@ -17,26 +17,9 @@ import {
   isPublicOrExternalRoute,
 } from "./config/publicRoutes";
 
-function lazyWithRetry(componentImport) {
-  return lazy(async () => {
-    const pageHasAlreadyBeenForceRefreshed = JSON.parse(
-      window.sessionStorage.getItem("sibs-page-has-been-force-refreshed") || "false"
-    );
+import { loadRouteWithRecovery } from "./lib/utils/routeChunkRecovery.js";
 
-    try {
-      const importedModule = await componentImport();
-      window.sessionStorage.removeItem("sibs-page-has-been-force-refreshed");
-      return importedModule;
-    } catch (error) {
-      if (!pageHasAlreadyBeenForceRefreshed) {
-        window.sessionStorage.setItem("sibs-page-has-been-force-refreshed", "true");
-        window.location.reload();
-        return { default: () => null };
-      }
-      throw error;
-    }
-  });
-}
+const lazyWithRetry = (componentImport) => lazy(() => loadRouteWithRecovery(componentImport));
 
 // Dashboards
 const AdminDashboardPage = lazyWithRetry(() => import("./pages/dashboard/HrAdmin/AdminDashboardPage"));

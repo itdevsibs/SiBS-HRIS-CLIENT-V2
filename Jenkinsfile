@@ -1,5 +1,6 @@
 pipeline {
     agent any
+    options { disableConcurrentBuilds() }
 
     stages {
         stage('Checkout') {
@@ -16,8 +17,9 @@ pipeline {
 
         stage('Build and Deploy') {
             steps {
-                sh 'docker compose down || true'
-                sh 'docker compose up --build -d'
+                // Keep the current release serving until the new build has passed validation.
+                sh 'docker compose build --build-arg HRIS_BUILD_ID="$(git rev-parse --short=12 HEAD)-${BUILD_NUMBER}" web'
+                sh 'docker compose up -d --no-build web'
             }
         }
     }

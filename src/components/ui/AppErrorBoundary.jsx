@@ -1,5 +1,6 @@
 import React, { Component } from "react";
 import { AlertTriangle, RefreshCw, Home } from "lucide-react";
+import { isChunkLoadError, requestChunkReload } from "../../lib/utils/routeChunkRecovery";
 
 /**
  * Top-level React Error Boundary for SiBS HRIS.
@@ -18,6 +19,7 @@ export default class AppErrorBoundary extends Component {
   componentDidCatch(error, errorInfo) {
     // Log error diagnostics safely to console without leaking user credentials or tokens
     console.error("AppErrorBoundary caught an unhandled rendering error:", error, errorInfo);
+    requestChunkReload(error);
     this.props.onError?.(error, errorInfo);
   }
 
@@ -63,11 +65,13 @@ export default class AppErrorBoundary extends Component {
             </div>
 
             <h1 className="text-center text-xl font-bold tracking-tight text-sibs-navy sm:text-2xl">
-              Something went wrong
+              {isChunkLoadError(this.state.error) ? "Unable to load this page" : "Something went wrong"}
             </h1>
 
             <p className="mt-2 text-center text-xs font-semibold leading-relaxed text-sibs-muted sm:text-sm">
-              An unexpected error occurred while rendering this page. You can reload the application or return to your dashboard.
+              {isChunkLoadError(this.state.error)
+                ? "A required application file could not be loaded. Reload the application to get the latest release, or return to your dashboard."
+                : "An unexpected error occurred while rendering this page. You can reload the application or return to your dashboard."}
             </p>
 
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-center sm:gap-3">
