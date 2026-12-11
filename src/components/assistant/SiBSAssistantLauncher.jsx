@@ -377,19 +377,18 @@ export default function SiBSAssistantLauncher({
       : "bottom-[calc(100%+0.75rem)]"
   } ${isLeftHalf ? "left-0" : "right-0"}`;
 
-  // Portaled to the document body for positioning, but never above HRIS
-  // dialogs. The visibility observer also hides this launcher for open modals.
+  // Keep the portaled launcher above the persistent header (z-[80]).
+  // The existing modal visibility observer still hides it for open dialogs.
   const launcher = (
     <aside
       ref={containerRef}
       aria-label="SiBS Assistant Navigation"
-      className={`fixed font-jakarta transform-gpu ${
+      className={`fixed z-[90] font-jakarta transform-gpu ${
         triggerPosition ? "" : "right-4 sm:right-6"
       }`}
       style={
         triggerPosition
           ? {
-              zIndex: 15,
               left: `${triggerPosition.left}px`,
               top: `${triggerPosition.top}px`,
               right: "auto",
@@ -397,7 +396,6 @@ export default function SiBSAssistantLauncher({
               touchAction: "none",
             }
           : {
-              zIndex: 15,
               bottom: "calc(1.25rem + env(safe-area-inset-bottom, 0px))",
               touchAction: "none",
             }

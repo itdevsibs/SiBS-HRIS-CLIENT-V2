@@ -63,6 +63,7 @@ const EmploymentOfferDocumentPage = lazyWithRetry(() => import("./pages/recruitm
 const PublicOfferResponsePage = lazyWithRetry(() => import("./pages/recruitment/PublicOfferResponsePage"));
 const PublicNhoScheduleResponsePage = lazyWithRetry(() => import("./pages/recruitment/PublicNhoScheduleResponsePage"));
 const OnboardingPage = lazyWithRetry(() => import("./pages/recruitment/OnboardingPage"));
+const IdCreationTrackerPage = lazyWithRetry(() => import("./pages/recruitment/IdCreationTrackerPage"));
 const CandidateExperiencePage = lazyWithRetry(() => import("./pages/recruitment/candidateExperience/CandidateExperiencePage"));
 const CandidateExperienceSurveyPage = lazyWithRetry(() => import("./pages/recruitment/candidateExperience/public/CandidateExperienceSurveyPage"));
 const SourcingAnalyticsPage = lazyWithRetry(() => import("./pages/recruitment/SourcingAnalyticsPage"));
@@ -647,6 +648,15 @@ function MainApplicationRoutes() {
         element={
           <PrivateRoute>
             <OnboardingPage />
+          </PrivateRoute>
+        }
+      />
+
+      <Route
+        path="/recruitment/id-creation-tracker"
+        element={
+          <PrivateRoute>
+            <IdCreationTrackerPage />
           </PrivateRoute>
         }
       />

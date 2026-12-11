@@ -241,7 +241,7 @@ export default function OnboardingPage() {
         <div className="mx-auto w-full max-w-[1700px] space-y-3.5 sm:space-y-4 2xl:space-y-5">
           <PageHeaderHero
             kicker="Recruitment & Employee Lifecycle"
-            title="Onboarding & Employee Journey"
+            title="Employee Onboarding"
             description="Manage employee onboarding, True Hire conversion, training progression, 30/60/90 performance reviews, and HR handoffs."
             actions={
                 <>

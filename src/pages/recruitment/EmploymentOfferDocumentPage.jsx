@@ -1903,6 +1903,38 @@ function decorateEmploymentOfferPageHtml(
         if (/^[a-m]\.\s*/i.test(textValue)) {
           addClass(element, "eo-requirement-item");
 
+          // Format only the alphabetical marker in the display/print copy.
+          // Keep the requirement wording, inline formatting and saved HTML intact.
+          const marker = element.textContent.match(/^\s*[a-m]\./i);
+          if (marker) {
+            const start = marker[0].search(/[a-m]/i);
+            const end = marker[0].length;
+            const walker = parsed.createTreeWalker(element, 4); // SHOW_TEXT
+            const range = parsed.createRange();
+            let offset = 0;
+            let started = false;
+            let node;
+            while ((node = walker.nextNode())) {
+              const next = offset + node.length;
+              if (!started && start < next) {
+                range.setStart(node, start - offset);
+                started = true;
+              }
+              if (started && end <= next) {
+                range.setEnd(node, end - offset);
+                const existing = range.startContainer.parentElement?.closest("strong, b");
+                if (!existing || !existing.contains(range.endContainer)) {
+                  const boldMarker = parsed.createElement("strong");
+                  boldMarker.style.setProperty("font-weight", "700", "important");
+                  boldMarker.appendChild(range.extractContents());
+                  range.insertNode(boldMarker);
+                }
+                break;
+              }
+              offset = next;
+            }
+          }
+
           applyImportantStyles(element, {
             width: "146mm",
             "max-width": "146mm",
@@ -3047,10 +3079,12 @@ export default function EmploymentOfferDocumentPage() {
           font-variant-numeric: tabular-nums;
         }
 
-        /* The reference offer uses normal left-aligned line wrapping, not justified spacing. */
-        .employment-offer-content .jd-rich-text-viewer [style*="text-align: justify"] {
-          text-align: left !important;
-          text-justify: auto !important;
+        /* Justify prose and requirement paragraphs, not headings or signatories. */
+        .employment-offer-content .jd-rich-text-viewer p:not(.eo-title):not(.eo-section-heading):not(.eo-section-three-heading):not(.eo-comp-row):not([style*="text-align: center"]):not([style*="text-align:center"]),
+        .employment-offer-content .jd-rich-text-viewer li {
+          text-align: justify !important;
+          text-align-last: start;
+          text-justify: inter-word;
         }
 
         .employment-offer-content .jd-rich-text-viewer p,
@@ -3554,14 +3588,16 @@ export default function EmploymentOfferDocumentPage() {
           margin-top: 4.2mm;
         }
 
-        .employment-offer-editor .jd-rich-text-editor .ProseMirror [style*="text-align: justify"] {
-          text-align: left !important;
-          text-justify: auto !important;
+        .employment-offer-editor .jd-rich-text-editor .ProseMirror p:not([style*="text-align: center"]):not([style*="text-align:center"]),
+        .employment-offer-editor .jd-rich-text-editor .ProseMirror li {
+          text-align: justify !important;
+          text-align-last: start;
+          text-justify: inter-word;
         }
 
         .employment-offer-editor .jd-rich-text-editor .ProseMirror > p:first-child {
           margin: 0 0 8mm;
-          text-align: center;
+          text-align: center !important;
           font-size: 13pt;
           font-weight: 700;
         }

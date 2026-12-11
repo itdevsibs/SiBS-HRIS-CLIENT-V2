@@ -132,10 +132,14 @@ function isPlaceholderCandidate(candidate = {}) {
   );
 }
 
+function isForNho(candidate) {
+  return normalizeText(getCandidateStage(candidate)) === "for nho";
+}
+
 function filterRenderableCandidates(candidates = []) {
   if (!Array.isArray(candidates)) return [];
 
-  return candidates.filter((candidate) => !isPlaceholderCandidate(candidate));
+  return candidates.filter((candidate) => !isPlaceholderCandidate(candidate) && !isForNho(candidate));
 }
 
 function buildSafeStageCounts(stageCounts = {}, candidates = []) {
@@ -412,6 +416,11 @@ export default function CandidatePipelinePage() {
     const updateLinkedInterview = queryParams.get("updateInterview") === "1";
     const stateCandidate = location.state?.candidate;
 
+    if (normalizeText(targetStage) === "for nho" && !targetPipelineId && !targetCandidateId && !stateCandidate) {
+      navigate("/recruitment/new-hire-orientation", { replace: true });
+      return undefined;
+    }
+
     if (targetStage && typeof setActiveStage === "function") {
       setActiveStage(targetStage);
     }
@@ -479,6 +488,8 @@ export default function CandidatePipelinePage() {
             cleanParams.delete("candidateId");
             cleanParams.delete("pipelineId");
             navigate({ pathname: location.pathname, search: cleanParams.toString() ? `?${cleanParams}` : "" }, { replace: true, state: null });
+          } else if (isForNho(verifiedCandidate)) {
+            navigate(`/recruitment/new-hire-orientation?pipelineId=${verifiedId}`, { replace: true, state: null });
           } else {
             setSelectedCandidate(verifiedCandidate);
           }
@@ -506,7 +517,7 @@ export default function CandidatePipelinePage() {
       setSelectedCandidate(stateCandidate);
     }
     return undefined;
-  }, [location.search, location.state, setActiveStage, setSelectedCandidate]);
+  }, [location.search, location.state, navigate, setActiveStage, setSelectedCandidate]);
 
   const safeStageVisibleCandidates = useMemo(() => {
     if (isLoading) return [];
@@ -643,6 +654,14 @@ export default function CandidatePipelinePage() {
                       isLoading ? "animate-spin text-sibs-orange" : ""
                     }`}
                   />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigate("/recruitment/new-hire-orientation")}
+                  className="inline-flex items-center gap-2 rounded-lg border border-sibs-border bg-white px-3 py-2 text-xs font-bold text-sibs-navy hover:bg-sibs-surface"
+                >
+                  <CalendarDays size={15} /> NHO Management
                 </button>
 
                 <button
@@ -878,7 +897,7 @@ export default function CandidatePipelinePage() {
                 }
                 dropOffCandidates={dropOffCandidates}
                 stageCounts={safeStageCounts}
-                activeStage={activeStage}
+                activeStage={normalizeText(activeStage) === "for nho" ? "All" : activeStage}
                 setActiveStage={setActiveStage}
                 onViewCandidate={(candidate) => setSelectedCandidate(candidate)}
                 onOpenMoveModal={handleOpenMoveModal}

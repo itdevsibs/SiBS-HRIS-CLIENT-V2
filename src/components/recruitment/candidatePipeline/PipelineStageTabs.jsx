@@ -5,7 +5,6 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
-  GraduationCap,
   ShieldCheck,
   UserCheck,
   UsersRound,
@@ -61,11 +60,6 @@ const stageTabs = [
     key: PIPELINE_STAGE_TABS.ACCEPTED,
     label: "Accepted",
     icon: UserCheck,
-  },
-  {
-    key: PIPELINE_STAGE_TABS.FOR_NHO,
-    label: "For NHO",
-    icon: GraduationCap,
   },
   {
     key: PIPELINE_STAGE_TABS.DROP_OFF,

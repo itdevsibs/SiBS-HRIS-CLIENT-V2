@@ -288,8 +288,8 @@ const SEARCHABLE_MODULES = [
     keywords: ["offers", "job offers", "offer letter"],
   },
   {
-    label: "Onboarding",
-    group: "Recruitment",
+    label: "Employee Onboarding",
+    group: "Onboarding",
     description: "New hire onboarding activities",
     path: "/recruitment/onboarding",
     scope: "admin",

@@ -155,7 +155,20 @@ function getOfferOfficeAddress(site, offer = {}) {
 function addWrapped(doc, text, x, y, width, options = {}) {
   const lineHeight = options.lineHeight || 5.15;
   const lines = doc.splitTextToSize(clean(text), width);
-  doc.text(lines, x, y, options.textOptions || {});
+  lines.forEach((line, index) => {
+    const words = line.split(/\s+/);
+    if (index === lines.length - 1 || words.length < 2) {
+      doc.text(line, x, y + index * lineHeight, options.textOptions || {});
+      return;
+    }
+    const wordsWidth = words.reduce((sum, word) => sum + doc.getTextWidth(word), 0);
+    const gap = Math.max(doc.getTextWidth(" "), (width - wordsWidth) / (words.length - 1));
+    let cursor = x;
+    for (const word of words) {
+      doc.text(word, cursor, y + index * lineHeight, options.textOptions || {});
+      cursor += doc.getTextWidth(word) + gap;
+    }
+  });
   return y + lines.length * lineHeight;
 }
 
@@ -327,8 +340,9 @@ export async function generateEmploymentOfferPdf({ candidate = {}, offer = {} })
   const requirementLineHeight = 4.65;
 
   function drawRequirement(label, text) {
-    doc.setFont("helvetica", "normal");
+    doc.setFont("helvetica", "bold");
     doc.text(label, requirementLabelX, y);
+    doc.setFont("helvetica", "normal");
     y = addWrapped(doc, text, requirementTextX, y, requirementTextWidth, {
       lineHeight: requirementLineHeight,
     });
@@ -338,37 +352,49 @@ export async function generateEmploymentOfferPdf({ candidate = {}, offer = {} })
   drawRequirement("a.", "ID picture (2 pcs passport size),");
   drawRequirement("b.", "Transcript of Records and/or Diploma,");
 
-  // Keep item C on the same four lines and indentation as the approved Job Offer.
-  doc.setFont("helvetica", "normal");
+  // Keep the medical note italic while justifying the item body.
+  doc.setFont("helvetica", "bold");
   doc.text("c.", requirementLabelX, y);
-  doc.text(
-    "Medical Records and Medical Certificate (Fit to Work certification) (VITALAB for Davao City",
-    requirementTextX,
-    y,
-  );
-  y += requirementLineHeight;
-  doc.text(
-    "applicants) -Urinalysis, Fecalysis, Pregnancy Test (for females only), Drug Test, Chest X-Ray",
-    requirementTextX,
-    y,
-  );
-  y += requirementLineHeight;
-  doc.text("and Hepa B (Serology) Note:", requirementTextX, y);
-  const noteX = requirementTextX + doc.getTextWidth("and Hepa B (Serology) Note: ");
-  doc.setFont("helvetica", "italic");
-  doc.text(
-    "Please present your referral slip or inform the clinic that this",
-    noteX,
-    y,
-  );
-  y += requirementLineHeight;
-  doc.text(
-    "will be for SiBS pre-employment requirements;",
-    requirementTextX,
-    y,
+  const medicalRuns = [
+    { text: "Medical Records and Medical Certificate (Fit to Work certification) (VITALAB for Davao City applicants) -Urinalysis, Fecalysis, Pregnancy Test (for females only), Drug Test, Chest X-Ray and Hepa B (Serology) Note:", font: "normal" },
+    { text: "Please present your referral slip or inform the clinic that this will be for SiBS pre-employment requirements;", font: "italic" },
+  ];
+  const medicalWords = medicalRuns.flatMap(({ text, font }) =>
+    text.split(/\s+/).map((word) => {
+      doc.setFont("helvetica", font);
+      return { word, font, width: doc.getTextWidth(word) };
+    }),
   );
   doc.setFont("helvetica", "normal");
-  y += requirementLineHeight + 0.7;
+  const normalGap = doc.getTextWidth(" ");
+  const medicalLines = [];
+  let medicalLine = [];
+  let medicalWidth = 0;
+  for (const word of medicalWords) {
+    const proposed = medicalWidth + (medicalLine.length ? normalGap : 0) + word.width;
+    if (medicalLine.length && proposed > requirementTextWidth) {
+      medicalLines.push(medicalLine);
+      medicalLine = [];
+      medicalWidth = 0;
+    }
+    medicalWidth += (medicalLine.length ? normalGap : 0) + word.width;
+    medicalLine.push(word);
+  }
+  if (medicalLine.length) medicalLines.push(medicalLine);
+  medicalLines.forEach((line, index) => {
+    const sum = line.reduce((total, word) => total + word.width, 0);
+    const gap = index === medicalLines.length - 1 || line.length < 2
+      ? normalGap : Math.max(normalGap, (requirementTextWidth - sum) / (line.length - 1));
+    let cursor = requirementTextX;
+    for (const { word, font, width } of line) {
+      doc.setFont("helvetica", font);
+      doc.text(word, cursor, y);
+      cursor += width + gap;
+    }
+    y += requirementLineHeight;
+  });
+  doc.setFont("helvetica", "normal");
+  y += 0.7;
 
   drawRequirement("d.", "NBI Clearance (original);");
   drawRequirement("e.", "BIR 2316 Form from previous employment (current year),");

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   AlertCircle,
   CheckCircle2,
+  Search,
   ShieldCheck,
   UsersRound,
   WalletCards,
@@ -245,8 +246,9 @@ export default function StatutoryCoverageModal({
   coverage,
 }) {
   const [activeTab, setActiveTab] = useState("complete");
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [searchRequestKey, setSearchRequestKey] = useState(0);
   const [page, setPage] = useState(1);
   const [employees, setEmployees] = useState([]);
   const [pagination, setPagination] = useState({
@@ -261,21 +263,31 @@ export default function StatutoryCoverageModal({
   useEffect(() => {
     if (!open) return;
     setActiveTab("complete");
+    setSearchInput("");
     setSearch("");
-    setDebouncedSearch("");
     setPage(1);
     setEmployees([]);
     setError("");
   }, [open, benefit]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(search.trim());
-      setPage(1);
-    }, 250);
+  function submitSearch() {
+    const nextSearch = searchInput.trim();
 
-    return () => window.clearTimeout(timer);
-  }, [search]);
+    if (nextSearch === search && page === 1) {
+      setSearchRequestKey((current) => current + 1);
+      return;
+    }
+
+    setPage(1);
+    setSearch(nextSearch);
+  }
+
+  function handleSearchKeyDown(event) {
+    if (event.key !== "Enter" || event.nativeEvent?.isComposing) return;
+
+    event.preventDefault();
+    submitSearch();
+  }
 
   useEffect(() => {
     if (!open || !benefit) return undefined;
@@ -290,7 +302,7 @@ export default function StatutoryCoverageModal({
         const payload = await getFinanceStatutoryEmployees({
           benefit,
           status: activeTab,
-          search: debouncedSearch,
+          search,
           page,
           limit: PAGE_SIZE,
         });
@@ -322,7 +334,7 @@ export default function StatutoryCoverageModal({
     return () => {
       cancelled = true;
     };
-  }, [open, benefit, label, activeTab, debouncedSearch, page]);
+  }, [open, benefit, label, activeTab, search, page, searchRequestKey]);
 
   const completeCount = Number(coverage?.count || 0);
   const missingCount = Number(coverage?.missing || 0);
@@ -426,7 +438,7 @@ export default function StatutoryCoverageModal({
 
           <div className="overflow-hidden rounded-[14px] border border-sibs-border bg-white">
             <div className="border-b border-sibs-border bg-sibs-surface px-4 py-3">
-              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex flex-wrap gap-2">
                   <TabButton
                     active={activeTab === "complete"}
@@ -452,16 +464,24 @@ export default function StatutoryCoverageModal({
                   />
                 </div>
 
-                <SearchInput
-                  value={search}
-                  onChange={(value) => setSearch(value)}
-                  onClear={() => setSearch("")}
-                  placeholder="Search employee, SIBS ID, account..."
-                  ariaLabel={`Search ${label || "statutory"} employee coverage`}
-                  disabled={loading}
-                  className="w-full md:w-[340px] md:max-w-[340px] md:flex-[0_1_340px] md:ml-auto"
-                  inputClassName="!h-10 !w-full !rounded-[10px]"
-                />
+                <div className="w-full min-w-0 lg:w-[340px] lg:max-w-[340px] lg:flex-[0_1_340px] lg:ml-auto">
+                  <SearchInput
+                    value={searchInput}
+                    onChange={(value) => setSearchInput(value)}
+                    onKeyDown={handleSearchKeyDown}
+                    placeholder="Search by employee, SIBS ID, department, or account..."
+                    ariaLabel={`Search ${label || "statutory"} employee coverage`}
+                    inputClassName="!h-10 !w-full !rounded-[10px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={submitSearch}
+                    className="sibs-btn-primary mt-3 inline-flex h-10 w-full items-center justify-center gap-2 text-xs font-extrabold lg:hidden"
+                  >
+                    <Search size={15} />
+                    Apply Search
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -496,7 +516,7 @@ export default function StatutoryCoverageModal({
                             <UsersRound className="mx-auto h-8 w-8 text-sibs-faint" />
                             <p className="mt-3 text-sm font-extrabold text-sibs-navy">No employees found</p>
                             <p className="mt-1 text-xs font-medium text-sibs-muted">
-                              {debouncedSearch
+                              {search
                                 ? "Try another employee, SIBS ID, department, or account search."
                                 : `There are no active employees in this ${activeTab} list.`}
                             </p>

@@ -163,7 +163,8 @@ const PipelineListView = ({
   isLoading = false,
 }) => {
   const [selectedTab, setSelectedTab] = useState(
-    activeStage && activeStage !== "All" ? activeStage : PIPELINE_STAGE_TABS.ALL,
+    activeStage && activeStage !== "All" && activeStage !== PIPELINE_STAGE_TABS.FOR_NHO
+      ? activeStage : PIPELINE_STAGE_TABS.ALL,
   );
 
   const tabCounts = useMemo(() => {
@@ -192,9 +193,6 @@ const PipelineListView = ({
       ).length,
       [PIPELINE_STAGE_TABS.ACCEPTED]: list.filter(
         (c) => (c.currentStage || c.stage) === "Accepted",
-      ).length,
-      [PIPELINE_STAGE_TABS.FOR_NHO]: list.filter(
-        (c) => (c.currentStage || c.stage) === "For NHO",
       ).length,
       [PIPELINE_STAGE_TABS.DROP_OFF]: dropList.length,
     };

@@ -42,6 +42,7 @@ export async function getAvailablePositionMeta() {
   try {
     const res = await api.get("/api/available-position/meta", {
       withCredentials: true,
+      skipHrisCache: true,
       timeout: REQUEST_TIMEOUT,
     });
 

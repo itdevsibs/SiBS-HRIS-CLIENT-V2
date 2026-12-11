@@ -29,13 +29,15 @@ function NHOTADashboard({
   onOpenDetails,
   onOpenEndorsement,
 }) {
-  const { applicants, setSelectedApplicantId, checkITEndorsementEligibility } = useNHO();
+  const { applicants, setSelectedApplicantId, checkITEndorsementEligibility, liveMode, liveReady } = useNHO();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sendCredentialsApplicant, setSendCredentialsApplicant] = useState(null);
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
 
   const metrics = useMemo(() => {
-    const totalScheduled = applicants.length;
+    const totalScheduled = liveMode ? applicants.filter((a) => Boolean(a.scheduledNhoDate)).length : applicants.length;
     const pendingAttendance = applicants.filter((a) => a.attendance === "Pending").length;
     const pendingMajorVerification = applicants.filter(
       (a) => a.attendance === "Show" && a.documents.filter((d) => d.isMajor && d.status === "Verified").length < 4
@@ -61,7 +63,7 @@ function NHOTADashboard({
       awaitingIT,
       pendingHRAcceptance,
     };
-  }, [applicants, checkITEndorsementEligibility]);
+  }, [applicants, checkITEndorsementEligibility, liveMode]);
 
   const filteredApplicants = useMemo(() => {
     return applicants.filter((app) => {
@@ -91,13 +93,16 @@ function NHOTADashboard({
     });
   }, [applicants, searchQuery, statusFilter, checkITEndorsementEligibility]);
 
+  const pageCount = Math.max(1, Math.ceil(filteredApplicants.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const visibleApplicants = liveMode ? filteredApplicants.slice((currentPage - 1) * pageSize, currentPage * pageSize) : filteredApplicants;
   return (
     <div className="min-w-0 space-y-3.5 sm:space-y-4 2xl:space-y-5 font-jakarta">
       {/* 7 Responsive High-Density KPI Cards */}
       <MetricGrid columns={7}>
         <MetricCard
           label="Scheduled"
-          value={metrics.totalScheduled}
+          value={liveMode && !liveReady ? "—" : metrics.totalScheduled}
           description="Active orientation cohort"
           tone="navy"
           icon={Users}
@@ -105,7 +110,7 @@ function NHOTADashboard({
         />
         <MetricCard
           label="Pending Attendance"
-          value={metrics.pendingAttendance}
+          value={liveMode ? "—" : metrics.pendingAttendance}
           description="Awaiting attendance tagging"
           tone="amber"
           icon={Clock}
@@ -113,7 +118,7 @@ function NHOTADashboard({
         />
         <MetricCard
           label="Pending Majors"
-          value={metrics.pendingMajorVerification}
+          value={liveMode ? "—" : metrics.pendingMajorVerification}
           description="Physical document clearance"
           tone="orange"
           icon={FileCheck}
@@ -121,7 +126,7 @@ function NHOTADashboard({
         />
         <MetricCard
           label="Pending Orientation"
-          value={metrics.pendingOrientationOrAgreements}
+          value={liveMode ? "—" : metrics.pendingOrientationOrAgreements}
           description="Quiz & essential agreements"
           tone="amber"
           icon={AlertCircle}
@@ -129,7 +134,7 @@ function NHOTADashboard({
         />
         <MetricCard
           label="Ready for IT"
-          value={metrics.readyForIT}
+          value={liveMode ? "—" : metrics.readyForIT}
           description="Eligibility criteria completed"
           tone="green"
           icon={CheckCircle}
@@ -137,7 +142,7 @@ function NHOTADashboard({
         />
         <MetricCard
           label="Awaiting IT"
-          value={metrics.awaitingIT}
+          value={liveMode ? "—" : metrics.awaitingIT}
           description="Kronos ID provisioning"
           tone="indigo"
           icon={Server}
@@ -145,7 +150,7 @@ function NHOTADashboard({
         />
         <MetricCard
           label="Awaiting HR"
-          value={metrics.pendingHRAcceptance}
+          value={liveMode ? "—" : metrics.pendingHRAcceptance}
           description="Final handoff review"
           tone="purple"
           icon={ShieldCheck}
@@ -175,7 +180,7 @@ function NHOTADashboard({
             showFilterHeader={false}
             showPagination={false}
             searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
+            onSearchChange={(value) => { setSearchQuery(value); setPage(1); }}
             searchPlaceholder="Search by candidate name, applicant ID, position, or account..."
             className="border-0 bg-transparent p-0 shadow-none"
             clearFilterLabel="Clear"
@@ -183,13 +188,15 @@ function NHOTADashboard({
             onClearFilters={() => {
               setSearchQuery("");
               setStatusFilter("all");
+              setPage(1);
             }}
             dropdownFilters={[{
               key: "status",
               label: "Status",
               value: statusFilter,
-              onChange: (value) => setStatusFilter(value || "all"),
+              onChange: (value) => { setStatusFilter(value || "all"); setPage(1); },
               options: STATUS_FILTER_OPTIONS,
+              disabled: Boolean(liveMode),
               includeAll: false,
               placeholder: "All Statuses",
               searchable: false,
@@ -204,11 +211,11 @@ function NHOTADashboard({
               <Users className="h-4 w-4 text-sibs-orange" />
               <span>NHO Cohort</span>
               <span className="rounded-full bg-sibs-navy px-2 py-0.5 text-[10px] font-extrabold text-white">
-                {filteredApplicants.length}
+                {liveMode && !liveReady ? "—" : filteredApplicants.length}
               </span>
             </div>
             <span className="sibs-text-micro font-semibold text-sibs-muted">
-              {filteredApplicants.length} of {applicants.length} records
+              {liveMode && !liveReady ? "Coverage unavailable" : `${filteredApplicants.length} of ${applicants.length} records`}
             </span>
           </div>
 
@@ -230,7 +237,7 @@ function NHOTADashboard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-sibs-border sibs-text-xs font-semibold text-sibs-navy">
-                {filteredApplicants.map((app) => {
+                {visibleApplicants.map((app) => {
                   const verifiedMajorsCount = app.documents.filter(
                     (d) => d.isMajor && d.status === "Verified"
                   ).length;
@@ -254,7 +261,7 @@ function NHOTADashboard({
                           {app.fullName}
                         </div>
                         <div className="sibs-text-micro text-sibs-muted font-medium">
-                          {app.applicantNumber} • {app.cluster}
+                          {app.applicantNumber}{app.cluster ? ` • ${app.cluster}` : ""}
                         </div>
                       </td>
 
@@ -266,10 +273,11 @@ function NHOTADashboard({
 
                       {/* NHO Date */}
                       <td className="py-3 px-2">
-                        <div className="font-bold text-slate-800 tabular-nums">{app.scheduledNhoDate}</div>
+                        <div className="font-bold text-slate-800 tabular-nums">{liveMode ? app.scheduleLabel : app.scheduledNhoDate || "—"}</div>
                         <div className="sibs-text-micro text-sibs-muted">
-                          Notice: {app.invitationSentDate}
+                          Notice: {app.invitationSentDate || "—"}
                         </div>
+                        {liveMode && <div className="sibs-text-micro text-sibs-muted">{app.scheduleResponse}</div>}
                       </td>
 
                       {/* Attendance */}
@@ -288,19 +296,20 @@ function NHOTADashboard({
                           </span>
                           <button
                             type="button"
+                            disabled={liveMode}
                             onClick={() => {
                               setSelectedApplicantId(app.id);
                               onOpenAttendanceModal(app);
                             }}
                             className={
-                              app.attendance === "Pending"
+                              liveMode ? "sibs-btn-secondary h-6.5 px-2 text-[10px] font-bold opacity-50 cursor-not-allowed" : app.attendance === "Pending"
                                 ? "sibs-btn-primary h-6.5 px-2 text-[10px] font-bold"
                                 : "sibs-btn-secondary h-6.5 px-2 text-[10px] font-bold"
                             }
                             aria-label={`${app.attendance === "Pending" ? "Tag" : "Edit"} NHO attendance for ${app.fullName}`}
-                            title={app.attendance === "Pending" ? "Record Show or No Show" : "Update attendance"}
+                            title={liveMode ? "Attendance is not connected to a persistent source" : app.attendance === "Pending" ? "Record Show or No Show" : "Update attendance"}
                           >
-                            {app.attendance === "Pending" ? "Tag Attendance" : "Edit Attendance"}
+                            {liveMode || app.attendance === "Pending" ? "Tag Attendance" : "Edit Attendance"}
                           </button>
                         </div>
                       </td>
@@ -310,14 +319,14 @@ function NHOTADashboard({
                         <div className="flex items-center gap-1.5">
                           <span
                             className={`w-2 h-2 rounded-full ${
-                              verifiedMajorsCount === 4 ? "bg-emerald-500" : "bg-amber-500"
+                              !liveMode && verifiedMajorsCount === 4 ? "bg-emerald-500" : "bg-amber-500"
                             }`}
                           />
                           <span className="font-bold text-sibs-navy tabular-nums">
-                            {verifiedMajorsCount}/4
+                            {liveMode ? (app.majorUploadProgress ? `${app.majorUploadProgress.completed}/${app.majorUploadProgress.total}` : "—") : `${verifiedMajorsCount}/4`}
                           </span>
                           <span className="sibs-text-micro text-sibs-muted">
-                            ({app.physicalClearance})
+                            ({liveMode ? "Uploaded · clearance unverified" : app.physicalClearance})
                           </span>
                         </div>
                       </td>
@@ -353,7 +362,7 @@ function NHOTADashboard({
                             }`}
                           />
                           <span className="font-bold text-sibs-navy tabular-nums">
-                            {verifiedAgreementsCount}/3
+                            {liveMode ? "—" : `${verifiedAgreementsCount}/3`}
                           </span>
                         </div>
                       </td>
@@ -375,7 +384,7 @@ function NHOTADashboard({
                         ) : isEligible ? (
                           <span className="sibs-badge-success max-w-full whitespace-normal">Ready to Endorse</span>
                         ) : (
-                          <span className="sibs-text-micro text-sibs-muted font-medium">Incomplete</span>
+                          <span className="sibs-text-micro text-sibs-muted font-medium">{liveMode ? "Not verified" : "Incomplete"}</span>
                         )}
                       </td>
 
@@ -393,14 +402,14 @@ function NHOTADashboard({
                               : "text-sibs-faint sibs-text-micro"
                           }
                         >
-                          {app.handoffStatus === "Not Ready" ? "—" : app.handoffStatus}
+                          {liveMode || app.handoffStatus === "Not Ready" ? "—" : app.handoffStatus}
                         </span>
                       </td>
 
                       {/* Row Actions */}
                       <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-wrap items-center justify-end gap-2">
-                          {app.attendance === "Show" && !isEligible && (
+                          {(liveMode || (app.attendance === "Show" && !isEligible)) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -409,7 +418,7 @@ function NHOTADashboard({
                               }}
                               className="sibs-btn-secondary whitespace-nowrap shrink-0 h-7.5 px-2.5 text-xs font-bold cursor-pointer"
                             >
-                              Review Docs ({verifiedMajorsCount}/4)
+                              {liveMode ? "Review Docs" : `Review Docs (${verifiedMajorsCount}/4)`}
                             </button>
                           )}
 
@@ -439,15 +448,16 @@ function NHOTADashboard({
                             </button>
                           )}
 
-                          {app.attendance === "Show" && (
+                          {(liveMode || app.attendance === "Show") && (
                             <button
                               type="button"
                               onClick={() => {
                                 setSelectedApplicantId(app.id);
                                 setSendCredentialsApplicant(app);
                               }}
-                              className="sibs-btn-secondary whitespace-nowrap shrink-0 h-7.5 px-2.5 text-xs font-bold gap-1 cursor-pointer"
-                              title="Re-send Temporary Access Link & Credentials (Show only)"
+                              className="sibs-btn-secondary whitespace-nowrap shrink-0 h-7.5 px-2.5 text-xs font-bold gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              disabled={liveMode}
+                              title={liveMode ? "Temporary NHO access is not connected" : "Re-send Temporary Access Link & Credentials (Show only)"}
                             >
                               <Mail className="w-3.5 h-3.5 text-sibs-orange" />
                               <span>Access Link</span>
@@ -464,13 +474,17 @@ function NHOTADashboard({
                 {filteredApplicants.length === 0 && (
                   <tr>
                     <td colSpan={10} className="py-12 text-center text-xs font-medium text-sibs-muted">
-                      No NHO records match the selected filters.
+                      {liveMode && !liveReady ? "NHO candidate records are not yet verified." : "No NHO records match the selected filters."}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
+          {liveMode && <div className="flex items-center justify-between gap-2 border-t border-sibs-border px-4 py-3 text-xs font-semibold text-sibs-muted">
+            <span>{filteredApplicants.length ? `Showing ${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, filteredApplicants.length)} of ${filteredApplicants.length}` : liveReady ? "0 records" : "Coverage unavailable"}</span>
+            <div className="flex items-center gap-2"><button type="button" className="sibs-btn-secondary px-3 py-1" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button><span>{currentPage} / {pageCount}</span><button type="button" className="sibs-btn-secondary px-3 py-1" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Next</button></div>
+          </div>}
         </div>
       </section>
 

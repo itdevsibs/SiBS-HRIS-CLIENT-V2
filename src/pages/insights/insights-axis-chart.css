@@ -1,0 +1,106 @@
+/* Insights-only axis charts. Their existing card bodies own scrolling. */
+.insights-axis-chart {
+  --axis-plot-height: 210px;
+  min-width: 0;
+  color: var(--sibs-navy, #082c4d);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.insights-axis-title, .insights-axis-x-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--sibs-muted, #64748b);
+}
+.insights-axis-title { margin-bottom: 26px; }
+.insights-axis-x-title { margin: 12px 0 0; text-align: center; }
+.insights-axis-grid {
+  display: grid;
+  align-items: start;
+  width: 100%;
+  /* The column tracks can overflow the existing card scroll area. */
+  grid-auto-rows: auto;
+}
+.insights-axis-y {
+  position: relative;
+  height: var(--axis-plot-height);
+  border-right: 1px solid #94a3b8;
+}
+.insights-axis-tick {
+  position: absolute;
+  right: 7px;
+  transform: translateY(50%);
+  font-size: 10px;
+  color: var(--sibs-muted, #64748b);
+  white-space: nowrap;
+}
+.insights-axis-item {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  text-align: center;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+}
+.insights-axis-plot {
+  position: relative;
+  height: var(--axis-plot-height);
+  border-bottom: 1px solid #94a3b8;
+}
+.insights-axis-gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed #dbe3ea;
+  pointer-events: none;
+}
+.insights-axis-column {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 48%;
+  max-width: 60px;
+  transform: translateX(-50%);
+  border-radius: 5px 5px 0 0;
+  background: var(--sibs-orange, #ff5722);
+}
+.insights-axis-column.insights-axis-zero {
+  background: none;
+  border-top: 1px solid #94a3b8;
+  border-radius: 0;
+}
+.insights-axis-value {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -5px);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.insights-axis-unavailable {
+  position: absolute;
+  bottom: 8px;
+  left: 0;
+  right: 0;
+  padding: 0 4px;
+  color: var(--sibs-muted, #64748b);
+  font-size: 10px;
+}
+.insights-axis-category {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 6px 3px;
+  overflow-wrap: anywhere;
+}
+.insights-axis-category-label { font-size: 11px; font-weight: 700; }
+.insights-axis-detail { font-size: 10px; line-height: 1.4; color: var(--sibs-muted, #64748b); }
+.insights-axis-link { color: #e94d1d; font-size: 10px; font-weight: 700; }
+.insights-axis-selectable { cursor: pointer; border-radius: 6px; }
+.insights-axis-selectable:hover { background: rgba(255, 87, 34, .06); }
+.insights-axis-selectable:focus-visible { outline: 2px solid #ff5722; outline-offset: -2px; }
+.insights-axis-selectable:hover .insights-axis-column { filter: brightness(.9); }

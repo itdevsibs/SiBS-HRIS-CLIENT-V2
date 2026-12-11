@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 function NHOHandoffsView({ onOpenApplicantDetails }) {
-  const { applicants, setSelectedApplicantId, taResubmitHandoff } = useNHO();
+  const { applicants, setSelectedApplicantId, taResubmitHandoff, liveMode } = useNHO();
   const [resubmittingId, setResubmittingId] = useState(null);
   const [resolutionRemarks, setResolutionRemarks] = useState("");
 
@@ -41,7 +41,7 @@ function NHOHandoffsView({ onOpenApplicantDetails }) {
       <MetricGrid columns={4}>
         <MetricCard
           label="In Pipeline"
-          value={handoffApplicants.length}
+          value={liveMode ? "—" : handoffApplicants.length}
           description="IT-completed or handed off"
           icon={FileText}
           tone="navy"
@@ -49,7 +49,7 @@ function NHOHandoffsView({ onOpenApplicantDetails }) {
         />
         <MetricCard
           label="Awaiting HR"
-          value={pendingCount}
+          value={liveMode ? "—" : pendingCount}
           description="Pending review / resubmitted"
           icon={Clock}
           tone="amber"
@@ -57,7 +57,7 @@ function NHOHandoffsView({ onOpenApplicantDetails }) {
         />
         <MetricCard
           label="Accepted"
-          value={acceptedCount}
+          value={liveMode ? "—" : acceptedCount}
           description="HR handoff completed"
           icon={CheckCircle}
           tone="green"
@@ -65,7 +65,7 @@ function NHOHandoffsView({ onOpenApplicantDetails }) {
         />
         <MetricCard
           label="Needs Correction"
-          value={correctionCount}
+          value={liveMode ? "—" : correctionCount}
           description="Returned for follow-up"
           icon={AlertTriangle}
           tone="red"
@@ -91,18 +91,18 @@ function NHOHandoffsView({ onOpenApplicantDetails }) {
               <ShieldCheck className="h-4 w-4 text-sibs-orange" />
               <span>Handoff Pipeline</span>
               <span className="rounded-full bg-sibs-navy px-2 py-0.5 text-[10px] font-black text-white">
-                {handoffApplicants.length}
+                {liveMode ? "—" : handoffApplicants.length}
               </span>
             </div>
             <span className="text-[11px] font-semibold text-sibs-muted">
-              {handoffApplicants.length} records
+              {liveMode ? "Coverage unavailable" : `${handoffApplicants.length} records`}
             </span>
           </div>
 
           <div className="divide-y divide-sibs-border text-xs">
             {handoffApplicants.length === 0 ? (
               <div className="p-8 text-center text-sibs-muted italic">
-                No applicants currently in the HR Handoff stage. Once IT provisions Kronos IDs, handoffs appear here.
+                {liveMode ? "Live HR handoff records are not connected to this data source." : "No applicants currently in the HR Handoff stage. Once IT provisions Kronos IDs, handoffs appear here."}
               </div>
             ) : (
               handoffApplicants.map((app) => (

@@ -8,6 +8,7 @@ import {
   Info,
   ExternalLink,
   Clock,
+  RefreshCw,
 } from "lucide-react";
 
 function NHORoleHeader({
@@ -16,11 +17,14 @@ function NHORoleHeader({
   sectionHeader,
   onOpenStandalonePortal,
   onSwitchModule,
+  onRefresh,
+  refreshing = false,
 }) {
   const {
     role,
     setRole,
     toast,
+    liveMode,
   } = useNHO();
 
   const rolesList = [
@@ -65,6 +69,7 @@ function NHORoleHeader({
         description={sectionHeader.description}
         actions={
           <div className="flex max-w-full flex-wrap items-center gap-2">
+            {onRefresh && <button type="button" className="sibs-btn-icon" title="Refresh NHO candidates" aria-label="Refresh NHO candidates" disabled={refreshing} onClick={onRefresh}><RefreshCw size={16} className={refreshing ? "animate-spin" : ""} /></button>}
             {/* Standalone Employee View */}
             {(onOpenStandalonePortal || onSwitchModule) && (
               <button
@@ -124,7 +129,7 @@ function NHORoleHeader({
           </div>
 
           <div className="sibs-text-xs text-sibs-muted font-semibold hidden lg:block">
-            {role === "Applicant"
+            {liveMode ? "Live candidate cohort · workflow verification pending" : role === "Applicant"
               ? "Testing temporary access, file submissions, agreements & orientation quiz"
               : "Operating recruitment, verification and provisioning workflows"}
           </div>

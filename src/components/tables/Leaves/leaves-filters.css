@@ -1,0 +1,48 @@
+/* Size the filters against the card, not the viewport (sidebar width varies). */
+.sibs-leaves-filters {
+  container-name: leaves-filters;
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.sibs-leaves-filters-grid,
+.sibs-leaves-primary-filters,
+.sibs-leaves-date-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+/* Keep the date selectors paired on medium and large cards. */
+@container leaves-filters (min-width: 420px) {
+  .sibs-leaves-primary-filters,
+  .sibs-leaves-date-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sibs-leaves-search,
+  .sibs-leaves-date-basis {
+    grid-column: 1 / -1;
+  }
+}
+
+@container leaves-filters (min-width: 760px) {
+  .sibs-leaves-primary-filters {
+    grid-template-columns: minmax(0, 1.6fr) repeat(var(--leaves-primary-count, 3), minmax(0, 1fr));
+  }
+  .sibs-leaves-date-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sibs-leaves-search,
+  .sibs-leaves-date-basis {
+    grid-column: auto;
+  }
+}
+
+/* Seven aligned filters in one row when the actual card has enough room. */
+@container leaves-filters (min-width: 1260px) {
+  .sibs-leaves-filters-grid {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  }
+}

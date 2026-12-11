@@ -5,7 +5,7 @@ import { useNHO } from "../NHOContext";
 import { MetricCard, MetricGrid } from "@/components/ui";
 
 function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
-  const { applicants, simulatedCurrentDate } = useNHO();
+  const { applicants, simulatedCurrentDate, liveMode, liveReady } = useNHO();
   const todaysApplicants = useMemo(
     () => applicants.filter((app) => app.scheduledNhoDate === simulatedCurrentDate),
     [applicants, simulatedCurrentDate]
@@ -41,7 +41,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
       <MetricGrid columns={4}>
         <MetricCard
           label="Scheduled"
-          value={metrics.scheduled}
+          value={liveMode && !liveReady ? "—" : metrics.scheduled}
           description="Scheduled for today"
           icon={Users}
           tone="navy"
@@ -49,7 +49,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
         />
         <MetricCard
           label="Show"
-          value={metrics.show}
+          value={liveMode ? "—" : metrics.show}
           description="Attendance confirmed"
           icon={CheckCircle2}
           tone="green"
@@ -57,7 +57,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
         />
         <MetricCard
           label="No Show"
-          value={metrics.noShow}
+          value={liveMode ? "—" : metrics.noShow}
           description="Follow-up or reschedule"
           icon={UserX}
           tone="red"
@@ -65,7 +65,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
         />
         <MetricCard
           label="Pending Attendance"
-          value={metrics.pending}
+          value={liveMode ? "—" : metrics.pending}
           description="Awaiting attendance tagging"
           icon={Clock3}
           tone="amber"
@@ -98,7 +98,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
             className="border-0 bg-transparent p-0 shadow-none" searchValue={search} onSearchChange={setSearch}
             searchPlaceholder="Search applicant, ID, position, or account…"
             dropdownFilters={[{ key: "attendance", label: "Attendance Status", value: status, onChange: (value) => setStatus(value || "All"), includeAll: false, searchable: false,
-              options: [{ value: "All", label: `All Attendance (${todaysApplicants.length})` }, { value: "Show", label: `Show (${metrics.show})` }, { value: "No Show", label: `No Show (${metrics.noShow})` }, { value: "Pending", label: `Pending (${metrics.pending})` }] }]}
+              disabled: Boolean(liveMode), options: [{ value: "All", label: liveMode ? "All Attendance" : `All Attendance (${todaysApplicants.length})` }, { value: "Show", label: liveMode ? "Show" : `Show (${metrics.show})` }, { value: "No Show", label: liveMode ? "No Show" : `No Show (${metrics.noShow})` }, { value: "Pending", label: liveMode ? "Pending" : `Pending (${metrics.pending})` }] }]}
           />
         </div>
 
@@ -108,11 +108,11 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
               <CalendarDays className="h-4 w-4 text-sibs-orange" />
               <span>Today&apos;s Attendance</span>
               <span className="rounded-full bg-sibs-navy px-2 py-0.5 text-[10px] font-black text-white">
-                {filtered.length}
+                {liveMode && !liveReady ? "—" : filtered.length}
               </span>
             </div>
             <span className="text-[11px] font-semibold text-sibs-muted">
-              {filtered.length} of {todaysApplicants.length} records
+              {liveMode && !liveReady ? "Coverage unavailable" : `${filtered.length} of ${todaysApplicants.length} records`}
             </span>
           </div>
 
@@ -132,7 +132,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="p-8 text-center text-sibs-muted text-xs">
-                      No candidates scheduled for this NHO date match your filters.
+                      {liveMode && !liveReady ? "NHO candidate records are not yet verified." : "No candidates scheduled for this NHO date match your filters."}
                     </td>
                   </tr>
                 ) : (
@@ -165,7 +165,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
                         </span>
                       </td>
                       <td className="px-3 py-3 text-xs text-sibs-muted">
-                        {app.attendance === "No Show"
+                        {liveMode ? "Attendance source not connected" : app.attendance === "No Show"
                           ? "Follow-up / Reschedule"
                           : app.attendance === "Pending"
                           ? "Confirm attendance"
@@ -175,6 +175,8 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
                         <div className="flex justify-end gap-2">
                           <button
                             type="button"
+                            disabled={liveMode}
+                            title={liveMode ? "Attendance is not connected to a persistent source" : undefined}
                             onClick={() => onOpenAttendanceModal(app)}
                             className={
                               app.attendance === "Pending"
@@ -182,7 +184,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
                                 : "sibs-btn-secondary h-7.5 px-3 text-xs font-bold"
                             }
                           >
-                            {app.attendance === "Pending" ? "Tag Attendance" : "Edit Attendance"}
+                            {liveMode || app.attendance === "Pending" ? "Tag Attendance" : "Edit Attendance"}
                           </button>
                           <button
                             type="button"

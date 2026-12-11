@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { createLiveRefreshCoordinator } from "./insightsLiveRefresh.js";
 import "./insights-viewport.css";
+import InsightsAxisChart from "./InsightsAxisChart.jsx";
 import { Activity, BarChart3, Clock, HeartHandshake, MapPin, RefreshCw, Users, GraduationCap, ChevronLeft, ChevronRight } from "lucide-react";
 import Header from "@/components/layout/Header";
 import PageHeaderHero from "@/components/ui/PageHeaderHero";
@@ -52,9 +53,8 @@ function ReportHeader({ title, note }) {
   );
 }
 
-function Bars({ title, rows, note, icon: Icon = BarChart3, unit = "employees", empty = "No records available for this breakdown." }) {
+function Bars({ title, rows, note, icon: Icon = BarChart3, unit = "employees", xLabel = "Category", empty = "No records available for this breakdown." }) {
   const hasRows = Array.isArray(rows) && rows.length > 0;
-  const max = Math.max(1, ...(rows || []).map(r => r.value));
   return (
     <section className={reportPanel}>
       <ReportHeader title={title} note={note} />
@@ -74,20 +74,8 @@ function Bars({ title, rows, note, icon: Icon = BarChart3, unit = "employees", e
             </p>
           </div>
         ) : (
-          <div className="insights-bar-list rounded-xl border border-sibs-border bg-sibs-surface p-3.5 sm:p-4 2xl:p-5 space-y-3.5">
-            {rows.map(r => (
-              <div key={r.label}>
-                <div className="flex items-baseline justify-between gap-3 sibs-text-xs">
-                  <span className="min-w-0 break-words font-bold text-sibs-navy">{r.label}</span>
-                  <span className="shrink-0 font-extrabold tabular-nums text-sibs-navy">
-                    {number(r.value)} <span className="font-semibold text-sibs-muted">{unit}</span>
-                  </span>
-                </div>
-                <div className="mt-1.5 h-2 rounded-full bg-sibs-border/60">
-                  <div className="h-full rounded-full bg-sibs-orange" style={{ width: `${r.value / max * 100}%` }} />
-                </div>
-              </div>
-            ))}
+          <div className="rounded-xl border border-sibs-border bg-sibs-surface p-3.5 sm:p-4 2xl:p-5">
+            <InsightsAxisChart rows={rows} unit={unit} xLabel={xLabel}/>
           </div>
         )}
       </div>
@@ -237,10 +225,10 @@ function General({data:d}){
  const t=d.time;
  return <div className="insights-view insights-general">
   <div className="insights-report-grid insights-general-grid">
-   <Bars title="Leave and timekeeping summary" rows={t&&t.present!=null&&t.withoutTimeIn!=null&&t.filedLeave!=null?[{label:"Recorded time-in",value:t.present},{label:"No recorded time-in",value:t.withoutTimeIn},{label:"Filed leave",value:t.filedLeave}]:null} note="Time-in counts cover fixed-duty employees; leave counts include all eligible employees. Categories may overlap."/>
-   <Bars title="Employee age range distribution" rows={d.ages} note="Age calculated as of the report date"/>
-   <Bars title="Employees per location" rows={d.locations} icon={MapPin} note="Kronos assigned work location"/>
-   <Bars title="Educational attainment breakdown" rows={d.education} icon={GraduationCap} note="Highest recorded education level per active employee; not independent verification of graduation."/>
+   <Bars title="Leave and timekeeping summary" xLabel="Attendance status" rows={t&&t.present!=null&&t.withoutTimeIn!=null&&t.filedLeave!=null?[{label:"Recorded time-in",value:t.present},{label:"No recorded time-in",value:t.withoutTimeIn},{label:"Filed leave",value:t.filedLeave}]:null} note="Time-in counts cover fixed-duty employees; leave counts include all eligible employees. Categories may overlap."/>
+   <Bars title="Employee age range distribution" xLabel="Age range" rows={d.ages} note="Age calculated as of the report date"/>
+   <Bars title="Employees per location" xLabel="Work location" rows={d.locations} icon={MapPin} note="Kronos assigned work location"/>
+   <Bars title="Educational attainment breakdown" xLabel="Education level" rows={d.education} icon={GraduationCap} note="Highest recorded education level per active employee; not independent verification of graduation."/>
   <People title="Birthdays of the month" rows={d.birthdays} note="Today’s birthdays first, followed by other employees born this month." extra="birthday" extraLabel="Birthday"/>
   <People title="List of retiring employees" rows={d.retirementCandidates} note="Planning list: active employees aged 60 or older; not confirmed retirement dates." extra="age" extraLabel="Age"/>
   </div>
@@ -335,7 +323,7 @@ function Timekeeping({data:d,liveRevision}){
  return <div className="insights-view insights-timekeeping">
   <p className="insights-coverage sibs-text-xs font-semibold text-sibs-muted">Accumulated leave credits: <span className="font-extrabold tabular-nums text-sibs-navy">{number(d.credits?.total)}</span> · Leave credit coverage: {number(d.credits?.verified)} of {number(d.credits?.expected)} balances available; subtotal if incomplete.</p>
   <div className="insights-report-grid insights-timekeeping-grid">
-  <div className="insights-weekly-stack"><Bars title="Timekeeping and leave overview" note="Time-in counts cover fixed-duty staff; leave counts include eligible weekly-hours employees." rows={d.present!=null&&d.withoutTimeIn!=null&&d.filedLeave!=null?[{label:"Recorded time-in",value:d.present},{label:"No recorded time-in",value:d.withoutTimeIn.length},{label:"Filed leave",value:d.filedLeave.length},{label:"Approved leave",value:d.approvedLeave}]:null}/><WeeklyHours liveRevision={liveRevision}/></div>
+  <Bars title="Timekeeping and leave overview" xLabel="Attendance status" note="Time-in counts cover fixed-duty staff; leave counts include eligible weekly-hours employees." rows={d.present!=null&&d.withoutTimeIn!=null&&d.filedLeave!=null?[{label:"Recorded time-in",value:d.present},{label:"No recorded time-in",value:d.withoutTimeIn.length},{label:"Filed leave",value:d.filedLeave.length},{label:"Approved leave",value:d.approvedLeave}]:null}/><WeeklyHours liveRevision={liveRevision}/>
   <People title="Employees without a time-in today" rows={d.withoutTimeIn} note="Fixed-duty employees with no recorded time-in; weekly-hours employees excluded."/>
   <People title="Employees with filed leave for the day" rows={d.filedLeave} note="Employees with leave records covering today" extra="status" extraLabel="Leave status"/>
   </div>
@@ -345,10 +333,10 @@ function Medical({data:d}){
  return <div className="insights-view insights-medical">
   <div className={`${panel} insights-medical-note p-4 sm:p-5 2xl:p-6 sibs-text-xs font-semibold leading-relaxed text-sibs-muted`}>Approved employee claims from the current CHWCP Form B table (all recorded dates; archive and dependent claims excluded). Counts reflect exact recorded diagnosis labels, not a clinical disease classification. To protect health privacy, categories with fewer than {d.suppressionThreshold} distinct employees are not displayed. No employee names are shown. {d.organizationFiltered && "Organization filters use current active employee assignments, not historical assignments at the time of a claim."}</div>
   <div className="insights-report-grid insights-medical-grid">
-   <Bars title="Top 5 medical complaints" rows={d.complaints} note="Structured complaint records" empty="A separate complaint field has not been verified in the existing CHWCP data." unit="claims" icon={Activity}/>
-   <Bars title="Top 5 medical diagnoses" rows={d.diagnoses} note="Approved claims grouped by recorded diagnosis" unit="claims" icon={HeartHandshake}/>
-   <Bars title="Top 5 diseases reported" rows={d.diseases} note="Structured disease classifications" empty="A verified disease classification field has not been identified. Diagnosis text is not automatically classified as a disease." unit="reports" icon={Activity}/>
-   <Bars title="Employees with common health issues" rows={d.commonIssues} note="Distinct employees per reportable diagnosis; aggregated counts only" icon={Users}/>
+   <Bars title="Top 5 medical complaints" xLabel="Complaint" rows={d.complaints} note="Structured complaint records" empty="A separate complaint field has not been verified in the existing CHWCP data." unit="claims" icon={Activity}/>
+   <Bars title="Top 5 medical diagnoses" xLabel="Diagnosis" rows={d.diagnoses} note="Approved claims grouped by recorded diagnosis" unit="claims" icon={HeartHandshake}/>
+   <Bars title="Top 5 diseases reported" xLabel="Disease" rows={d.diseases} note="Structured disease classifications" empty="A verified disease classification field has not been identified. Diagnosis text is not automatically classified as a disease." unit="reports" icon={Activity}/>
+   <Bars title="Employees with common health issues" xLabel="Diagnosis" rows={d.commonIssues} note="Distinct employees per reportable diagnosis; aggregated counts only" icon={Users}/>
   </div>
  </div>;
 }
@@ -504,7 +492,7 @@ function InsightsSection({ section }) {
           {(state.loading || state.filterKey !== filterKey) && !visibleData && (
             section === "medical" ? (
               <div role="status" aria-label="Loading verified report data" className="space-y-4">
-                <MetricGrid columns={4}>
+                <MetricGrid columns="grid-cols-1 lg:grid-cols-2">
                   {Array.from({ length: 4 }, (_, i) => <MetricCardSkeleton key={i} delay={i * 60} />)}
                 </MetricGrid>
                 <p className="sibs-text-xs font-semibold text-sibs-muted">Loading verified report data…</p>

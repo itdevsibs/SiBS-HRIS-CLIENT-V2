@@ -19,9 +19,12 @@ export async function getLeaves({
   account = "All",
   dateFrom = "",
   dateTo = "",
+  dateBasis = "filed",
   includeDepartments = false,
   includeAccounts = false,
   useDefaultDateRange = true,
+  forceRefresh = false,
+  signal,
 } = {}) {
   try {
     const defaultDateTo = new Date();
@@ -36,6 +39,9 @@ export async function getLeaves({
         status,
         department,
         account,
+        dateBasis,
+        view: "table",
+        ...(forceRefresh ? { refresh: 1 } : {}),
         dateFrom:
           dateFrom ||
           (useDefaultDateRange ? getLocalCalendarDate(defaultDateFrom) : ""),
@@ -46,10 +52,12 @@ export async function getLeaves({
         includeAccounts: includeAccounts ? 1 : 0,
       },
       timeout: 30000,
+      ...(signal ? { signal, skipInFlightDeduplication: true } : {}),
     });
 
     return res.data;
   } catch (err) {
+    if (signal?.aborted || err?.code === "ERR_CANCELED") throw err;
     console.error("GET LEAVES API ERROR:", err);
 
     return {
@@ -212,5 +220,76 @@ export async function getMyLeaveBalance() {
           : err?.message || "Unable to load your Kronos leave credits."),
       data: null,
     };
+  }
+}
+
+// Use the same authenticated backend origin as the Leaves table. Never navigate
+// to a relative /api URL on the frontend, where SPA fallback can return HTML.
+export async function downloadLeaveAttachment(leaveId, filename, { signal } = {}) {
+  const id = String(leaveId ?? "").trim();
+  const name = String(filename ?? "").trim();
+  if (!/^[1-9]\d{0,14}$/.test(id) || !name || /[\/\\\x00-\x1f]/.test(name)) {
+    throw new Error("Invalid leave attachment reference.");
+  }
+
+  let response;
+  try {
+    response = await api.get(`/api/leaves/${id}/attachment`, {
+      responseType: "blob",
+      timeout: 30000,
+      signal,
+      skipInFlightDeduplication: true,
+      skipHrisCache: true,
+    });
+  } catch (error) {
+    if (signal?.aborted || error?.code === "ERR_CANCELED") throw error;
+    const status = error?.response?.status;
+    const payload = error?.response?.data;
+    if (payload instanceof Blob && /json/i.test(payload.type) && payload.size <= 16384) {
+      try {
+        const detail = JSON.parse(await payload.text());
+        if (typeof detail?.message === "string" && detail.message.trim()) {
+          throw new Error(detail.message.slice(0, 300));
+        }
+      } catch (parseError) {
+        if (!(parseError instanceof SyntaxError)) throw parseError;
+      }
+    }
+    throw new Error(status === 401 ? "Your session has expired. Please sign in again."
+      : status === 403 ? "You are not permitted to download this attachment."
+      : status === 404 ? "The original leave attachment was not found."
+      : status === 503 ? "Kronos attachment storage is unavailable. Please contact IT Support."
+      : error?.code === "ECONNABORTED" || error?.code === "ETIMEDOUT" ? "The attachment request timed out. Please try again."
+      : "Unable to retrieve the original leave attachment. Please try again.");
+  }
+
+  const blob = response.data;
+  if (!(blob instanceof Blob) || blob.size === 0) {
+    throw new Error("The attachment server returned an empty or invalid file.");
+  }
+  const contentType = String(response.headers?.["content-type"] || blob.type || "").toLowerCase();
+  const head = await blob.slice(0, 1024).text();
+  if (/text\/html|application\/xhtml\+xml|application\/(?:[\w.+-]+\+)?json/.test(contentType) ||
+      /^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b)/i.test(head)) {
+    throw new Error("The attachment server returned a web page or error response instead of a file.");
+  }
+  if (/\.pdf$/i.test(name)) {
+    const tail = await blob.slice(Math.max(0, blob.size - 4096)).text();
+    if (!head.startsWith("%PDF-") || !tail.includes("%%EOF")) {
+      throw new Error("The original attachment is not a complete PDF. Please contact IT Support.");
+    }
+  }
+  if (signal?.aborted) return;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  try {
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    // Allow the browser to start reading the blob before releasing it.
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 }
