@@ -1,3 +1,4 @@
+import { requiresManualNhoEmploymentStartDate } from "@/lib/utils/candidatePipeline/nhoEmploymentStartPolicy";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -427,7 +428,9 @@ function StartDatePicker({ value, onChange, hasError = false, inputRef = null })
             })}
           </div>
           <p className="mt-3 text-xs font-semibold text-sibs-tertiary-5">
-            The Monday immediately after NHO is the suggested earliest start date. You may select that date or any later date.
+            {requiresManualNhoEmploymentStartDate(toDateValue(getDefaultNhoFridayDate()))
+              ? "December scheduling: TA/HR must manually select an employment start date on or after the earliest eligible date."
+              : "The Monday immediately after NHO is the suggested earliest start date. You may select that date or any later date."}
           </p>
           </div>
         </div>
@@ -565,7 +568,8 @@ export default function CandidateOfferDetailsModal({
       ...previous,
       basicPay: "",
       deminimisDailyRate: "",
-      startDate: expectedStartDate,
+      startDate: requiresManualNhoEmploymentStartDate(toDateValue(getDefaultNhoFridayDate()))
+        ? "" : expectedStartDate,
     }));
 
     setStartDateInitiated(true);
@@ -881,6 +885,7 @@ export default function CandidateOfferDetailsModal({
       <CandidatePipelineModalShell
         icon={BriefcaseBusiness}
         title="Candidate Offer Details"
+        suspendFocusTrap={reprofileOpen || statusModal.open}
         subtitle="Set the final assignment, compensation, and start date before submitting the offer for approval."
         badge="Offer Preparation"
         onClose={onClose}
@@ -1078,6 +1083,7 @@ export default function CandidateOfferDetailsModal({
         <CandidatePipelineModalShell
           icon={RefreshCw}
           title="Reprofile Candidate"
+          suspendFocusTrap={statusModal.open}
           subtitle="Keep the same Role Title and select another approved Hiring Need account."
           badge="Approved PRF"
           onClose={() => setReprofileOpen(false)}

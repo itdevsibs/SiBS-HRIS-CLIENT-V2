@@ -924,6 +924,7 @@ export default function CandidatePipelinePage() {
         {selectedCandidate && (
           <CandidatePipelineModal
             open={!!selectedCandidate}
+            suspendFocusTrap={Boolean(offerCandidate)}
             candidate={selectedCandidate}
             onClose={handleCloseCandidateModal}
             onUpdatePrfStatus={handleUpdatePrfStatus}
