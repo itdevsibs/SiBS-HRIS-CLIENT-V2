@@ -1,3 +1,9 @@
+import {
+  requiresManualNhoEmploymentStartDate,
+  minimumManualNhoEmploymentStartDate,
+  isValidManualNhoEmploymentStartDate,
+} from "@/lib/utils/candidatePipeline/nhoEmploymentStartPolicy";
+import DatePicker from "@/components/ui/DatePicker";
 import CsrFitActivityLog from '../../assessment/CsrFitActivityLog';
 import { CSR_FIT_MODULE_NAMES, CSR_FIT_MODULE_LIMITS } from '../../assessment/csrFitModuleGuides';
 import { createSystemDateTimeFormatter, formatHrisDateLocalized, formatHrisDateTimeLocalized } from "@/lib/axios/dateFormatter";
@@ -5401,6 +5407,30 @@ function isCandidateNhoRescheduleAwaitingApproval(candidate = {}) {
   );
 }
 
+function DecemberEmploymentStartPicker({ nhoDate, value, onChange, disabled = false }) {
+  if (!requiresManualNhoEmploymentStartDate(nhoDate)) return null;
+  return (
+    <div className="mt-4 rounded-[10px] border border-sibs-orange/30 bg-sibs-cream-light p-3 space-y-2">
+      <DatePicker
+        label="Employment Start Date"
+        required
+        value={value}
+        min={minimumManualNhoEmploymentStartDate(nhoDate)}
+        onChange={onChange}
+        disabled={disabled}
+        placeholder="Select employment start date"
+        showCalendarIcon
+        showToday={false}
+        portalClassName="z-[12000]"
+      />
+      <p className="sibs-text-xs font-semibold text-sibs-muted">
+        December scheduling: TA/HR must manually select the employment start date.
+        The system will not automatically assign the following Monday.
+      </p>
+    </div>
+  );
+}
+
 function NhoInternalRescheduleModal({
   open,
   candidate,
@@ -5408,6 +5438,8 @@ function NhoInternalRescheduleModal({
   currentTime = "",
   value,
   timeValue = "",
+  employmentStartValue = "",
+  onEmploymentStartChange,
   isSaving = false,
   onChange,
   onTimeChange,
@@ -5483,7 +5515,9 @@ function NhoInternalRescheduleModal({
           isSaving ||
           !selectedDate ||
           !isSelectableInternalNhoDate(selectedDate) ||
-          !isNhoTimeWithinAvailableWindow(timeValue)
+          !isNhoTimeWithinAvailableWindow(timeValue) ||
+          (requiresManualNhoEmploymentStartDate(value) &&
+            !isValidManualNhoEmploymentStartDate(value, employmentStartValue))
         }
         className="min-w-[190px]"
       >
@@ -5658,6 +5692,12 @@ function NhoInternalRescheduleModal({
               disabled={isSaving}
               onChange={onTimeChange}
             />
+            <DecemberEmploymentStartPicker
+              nhoDate={value}
+              value={employmentStartValue}
+              onChange={onEmploymentStartChange}
+              disabled={isSaving}
+            />
           </div>
 
           <div className="mt-4 rounded-[10px] border border-blue-100 bg-blue-50 px-4 py-3">
@@ -5677,6 +5717,8 @@ function NhoScheduleModal({
   candidate,
   value,
   timeValue = "",
+  employmentStartValue = "",
+  onEmploymentStartChange,
   isSaving = false,
   onChange,
   onTimeChange,
@@ -5713,7 +5755,9 @@ function NhoScheduleModal({
           isSaving ||
           !selectedDate ||
           !isSelectableNhoFriday(selectedDate) ||
-          !isNhoTimeWithinAvailableWindow(timeValue)
+          !isNhoTimeWithinAvailableWindow(timeValue) ||
+          (requiresManualNhoEmploymentStartDate(value) &&
+            !isValidManualNhoEmploymentStartDate(value, employmentStartValue))
         }
 className="min-w-[132px]"
       >
@@ -5791,6 +5835,12 @@ className="min-w-[132px]"
               value={timeValue}
               disabled={isSaving}
               onChange={onTimeChange}
+            />
+            <DecemberEmploymentStartPicker
+              nhoDate={value}
+              value={employmentStartValue}
+              onChange={onEmploymentStartChange}
+              disabled={isSaving}
             />
           </div>
         </CandidateModalSection>
@@ -7107,6 +7157,7 @@ function ManualCandidateResponseDropdown({
 
 const CandidatePipelineModal = ({
   open,
+  suspendFocusTrap = false,
   candidate,
   onClose,
   onUpdatePrfStatus,
@@ -7229,6 +7280,9 @@ rawOpenedCandidate || {},
     toDateInputValue(getSuggestedNhoFriday()),
   );
   const [nhoScheduleTime, setNhoScheduleTime] = useState("08:00");
+  const [nhoManualStartDate, setNhoManualStartDate] = useState("");
+  const [nhoRescheduleManualStartDate, setNhoRescheduleManualStartDate] = useState("");
+  const [nhoApprovalManualSelection, setNhoApprovalManualSelection] = useState({ key: "", date: "" });
   const [showNhoRescheduleModal, setShowNhoRescheduleModal] = useState(false);
   const [nhoRescheduleDate, setNhoRescheduleDate] = useState(() =>
     toDateInputValue(getFirstSelectableInternalNhoDate()),
@@ -7394,6 +7448,9 @@ rawOpenedCandidate || {},
       requestUrl: "",
     });
     setShowNhoScheduleModal(false);
+    setNhoManualStartDate("");
+    setNhoRescheduleManualStartDate("");
+    setNhoApprovalManualSelection({ key: "", date: "" });
     setIsSchedulingNho(false);
     setIsAcceptingNhoReschedule(false);
     setIsResendingNhoEmail(false);
@@ -10611,6 +10668,7 @@ saveCandidate.pipelineStage ||
   }
 
   function handleScheduleNhoClick() {
+    setNhoManualStartDate("");
     setNhoScheduleDate(
       getCandidateNhoStartDateInput(
         activeCandidate,
@@ -10622,6 +10680,10 @@ saveCandidate.pipelineStage ||
 
     setShowNhoScheduleModal(true);
   }
+
+  const nhoApprovalManualKey = `${candidateNhoUploadId}:${nhoScheduleDetails.startDate}`;
+  const nhoApprovalManualDate = nhoApprovalManualSelection.key === nhoApprovalManualKey
+    ? nhoApprovalManualSelection.date : "";
 
   async function handleAcceptNhoReschedule() {
     const candidateId = cleanText(candidateNhoUploadId);
@@ -10649,6 +10711,12 @@ saveCandidate.pipelineStage ||
       return;
     }
 
+    if (requiresManualNhoEmploymentStartDate(nhoScheduleDetails.startDate) &&
+        !isValidManualNhoEmploymentStartDate(nhoScheduleDetails.startDate, nhoApprovalManualDate)) {
+      showStatusModal({ type: "error", title: "Employment Start Date Required",
+        message: "Please select the employment start date manually before accepting this December NHO request." });
+      return;
+    }
     const confirmation = await confirmAction(
       `Accept the applicant-rescheduled NHO date for ${activeCandidate?.name || "this candidate"}?`,
     );
@@ -10664,6 +10732,8 @@ saveCandidate.pipelineStage ||
           candidateId,
         )}/nho/accept-reschedule`,
         {
+          ...(requiresManualNhoEmploymentStartDate(nhoScheduleDetails.startDate)
+            ? { employmentStartDate: nhoApprovalManualDate } : {}),
           notes: actionNotes,
           actionNotes,
           action_notes: actionNotes,
@@ -10749,6 +10819,7 @@ saveCandidate.pipelineStage ||
       return;
     }
 
+    setNhoRescheduleManualStartDate("");
     setNhoRescheduleDate(
       getCandidateNhoRescheduleDateInput(activeCandidate),
     );
@@ -10804,6 +10875,12 @@ saveCandidate.pipelineStage ||
       return;
     }
 
+    if (requiresManualNhoEmploymentStartDate(nhoRescheduleDate) &&
+        !isValidManualNhoEmploymentStartDate(nhoRescheduleDate, nhoRescheduleManualStartDate)) {
+      showStatusModal({ type: "error", title: "Employment Start Date Required",
+        message: "Please select the employment start date manually for this December schedule." });
+      return;
+    }
     const confirmation = await confirmAction(
       `Reschedule NHO for ${activeCandidate?.name || "this candidate"}?`,
     );
@@ -10821,6 +10898,8 @@ saveCandidate.pipelineStage ||
         {
           startDate: nhoRescheduleDate,
           date: nhoRescheduleDate,
+          ...(requiresManualNhoEmploymentStartDate(nhoRescheduleDate)
+            ? { employmentStartDate: nhoRescheduleManualStartDate } : {}),
           startTime: selectedTime,
           start_time: selectedTime,
           time: selectedTime,
@@ -11039,6 +11118,12 @@ async function handleConfirmScheduleNho() {
       return;
     }
 
+    if (requiresManualNhoEmploymentStartDate(nhoScheduleDate) &&
+        !isValidManualNhoEmploymentStartDate(nhoScheduleDate, nhoManualStartDate)) {
+      showStatusModal({ type: "error", title: "Employment Start Date Required",
+        message: "Please select the employment start date manually for this December schedule." });
+      return;
+    }
     const confirmation = await confirmAction(
       `Schedule NHO for ${activeCandidate?.name || "this candidate"}?`,
     );
@@ -11067,6 +11152,8 @@ async function handleConfirmScheduleNho() {
           candidateNhoUploadIdentity.candidateEmail,
         startDate: nhoScheduleDate,
         date: nhoScheduleDate,
+        ...(requiresManualNhoEmploymentStartDate(nhoScheduleDate)
+          ? { employmentStartDate: nhoManualStartDate } : {}),
         startTime: selectedTime,
         start_time: selectedTime,
         time: selectedTime,
@@ -12264,6 +12351,7 @@ const concretePreferredFinalInterviewFormId =
         open={open}
         icon={BriefcaseBusiness}
         title="Candidate Pipeline Record"
+        suspendFocusTrap={suspendFocusTrap}
         badge={currentStage}
         subtitle={
           <nav
@@ -13060,6 +13148,14 @@ const concretePreferredFinalInterviewFormId =
 
               {candidateNhoRescheduleAwaitingApproval && (
                 <div className="mt-3 rounded-[10px] border border-amber-200 bg-amber-50 p-3 sm:p-4">
+                  {canReviewCandidateNhoRequest && (
+                    <DecemberEmploymentStartPicker
+                      nhoDate={nhoScheduleDetails.startDate}
+                      value={nhoApprovalManualDate}
+                      onChange={(date) => setNhoApprovalManualSelection({ key: nhoApprovalManualKey, date })}
+                      disabled={isAcceptingNhoReschedule || isReschedulingNho}
+                    />
+                  )}
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-amber-900">
@@ -13267,7 +13363,9 @@ const concretePreferredFinalInterviewFormId =
         value={nhoScheduleDate}
         timeValue={nhoScheduleTime}
         isSaving={isSchedulingNho}
-        onChange={setNhoScheduleDate}
+        onChange={(date) => { setNhoScheduleDate(date); setNhoManualStartDate(""); }}
+        employmentStartValue={nhoManualStartDate}
+        onEmploymentStartChange={setNhoManualStartDate}
         onTimeChange={setNhoScheduleTime}
         onClose={() => {
           if (!isSchedulingNho) {
@@ -13285,7 +13383,9 @@ const concretePreferredFinalInterviewFormId =
         value={nhoRescheduleDate}
         timeValue={nhoRescheduleTime}
         isSaving={isReschedulingNho}
-        onChange={setNhoRescheduleDate}
+        onChange={(date) => { setNhoRescheduleDate(date); setNhoRescheduleManualStartDate(""); }}
+        employmentStartValue={nhoRescheduleManualStartDate}
+        onEmploymentStartChange={setNhoRescheduleManualStartDate}
         onTimeChange={setNhoRescheduleTime}
         onClose={() => {
           if (!isReschedulingNho) {

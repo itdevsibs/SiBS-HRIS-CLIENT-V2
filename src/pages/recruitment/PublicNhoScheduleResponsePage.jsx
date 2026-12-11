@@ -1,3 +1,4 @@
+import { requiresManualNhoEmploymentStartDate } from "@/lib/utils/candidatePipeline/nhoEmploymentStartPolicy";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 
 import { useEffect, useRef, useState } from "react";
@@ -903,8 +904,14 @@ export default function PublicNhoScheduleResponsePage() {
       : state.data?.scheduledTime ||
         state.data?.scheduled_time ||
         "";
-  const displayedEmploymentStartDate =
-    getEmploymentStartDateForNho(displayedNhoDate);
+  const isChangedNhoDate = action === "reschedule";
+  const manualEmploymentStartRequired = isChangedNhoDate
+    ? requiresManualNhoEmploymentStartDate(displayedNhoDate)
+    : (state.data?.employmentStartDateManualRequired ?? requiresManualNhoEmploymentStartDate(displayedNhoDate));
+  const displayedEmploymentStartDate = isChangedNhoDate
+    ? (manualEmploymentStartRequired ? "" : getEmploymentStartDateForNho(displayedNhoDate))
+    : (state.data?.employmentStartDate ?? (manualEmploymentStartRequired ? "" : getEmploymentStartDateForNho(displayedNhoDate)));
+
 
   return (
     <PublicCandidateShell
@@ -920,7 +927,7 @@ export default function PublicNhoScheduleResponsePage() {
         badges: [
           { icon: CalendarDays, label: "Friday-only orientation" },
           { icon: Clock3, label: "8:00 AM – 6:00 PM" },
-          { icon: ShieldCheck, label: "Auto-calculated start date" },
+          { icon: ShieldCheck, label: "Employment start date" },
         ],
       }}
     >
@@ -983,10 +990,14 @@ export default function PublicNhoScheduleResponsePage() {
                     Employment Start Date
                   </p>
                   <p className="mt-1 text-base font-extrabold text-sibs-navy">
-                    {formatFriday(displayedEmploymentStartDate)}
+                    {displayedEmploymentStartDate ? formatFriday(displayedEmploymentStartDate) : "To be confirmed by TA/HR"}
                   </p>
                   <p className="mt-1 text-xs font-semibold text-sibs-muted">
-                    Automatically set to the Monday immediately after NHO.
+                    {manualEmploymentStartRequired
+                      ? (displayedEmploymentStartDate
+                        ? "Manually scheduled by TA/HR."
+                        : "TA/HR will confirm your employment start date separately.")
+                      : "Automatically set to the Monday immediately after NHO."}
                   </p>
                 </div>
                 <p className="mt-3 text-sm font-semibold text-sibs-muted">
