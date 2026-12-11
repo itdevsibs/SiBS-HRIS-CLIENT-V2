@@ -77,6 +77,15 @@ export function matchesApprovedPrfAssignment(option = {}, assignment = {}) {
 
 export function buildApprovedReprofileOptions({ hiringNeeds = [] }) {
   return hiringNeeds
+    .filter((item) => {
+      const status = normalizeKey(item.approvalStatus || item.approval_status || item.status);
+      const type = normalizeKey(item.requestType || item.request_type);
+      return status === "approved" &&
+        (!type || type === "requisition") &&
+        item.isExpired !== true && item.is_expired !== true &&
+        item.canUseInCandidatePipeline !== false && item.can_use_in_candidate_pipeline !== false &&
+        item.isHeadcountFilled !== true && item.is_headcount_filled !== true;
+    })
     .map((item) => {
       const id = cleanText(
         item.id ?? item.hiringNeedId ?? item.hiring_need_id ?? item.prfId ?? item.prf_id,
@@ -84,13 +93,16 @@ export function buildApprovedReprofileOptions({ hiringNeeds = [] }) {
       const account = cleanText(item.account || item.accountName || item.account_name);
       const accountGhlName = cleanText(item.accountGhlName || item.account_ghl_name);
       const department = cleanText(item.department || item.departmentName || item.department_name);
+      const roleTitle = cleanText(item.roleTitle || item.role_title || item.jdRoleTitle);
+      const locationSite = cleanText(item.locationSite || item.location_site);
+      const prfCode = /^PRF-/i.test(id) ? id : `PRF-${id.padStart(4, "0")}`;
       const displayLabel = [department, account].filter(Boolean).join(" / ");
 
       return {
         value: id,
         label: displayLabel,
-        subLabel: "",
-        searchText: [department, account, accountGhlName].filter(Boolean).join(" "),
+        subLabel: [prfCode, roleTitle, locationSite].filter(Boolean).join(" · "),
+        searchText: [id, prfCode, department, account, accountGhlName, roleTitle, locationSite].filter(Boolean).join(" "),
         account,
         accountGhlName,
         accountId: cleanText(item.accountId || item.account_id),
@@ -100,5 +112,5 @@ export function buildApprovedReprofileOptions({ hiringNeeds = [] }) {
         raw: item,
       };
     })
-    .filter((option) => option.value && option.label);
+    .filter((option) => option.value && option.account && option.label);
 }

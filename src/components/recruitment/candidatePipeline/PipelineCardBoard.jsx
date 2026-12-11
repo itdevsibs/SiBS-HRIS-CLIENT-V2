@@ -6,6 +6,8 @@ import PipelineCandidateCard, {
 } from "./PipelineCandidateCard";
 import PipelineListView from "./PipelineListView";
 
+const visiblePipelineStages = pipelineStages.filter((stage) => stage !== "For NHO");
+
 const BOARD_SCROLLBAR_CLASS =
   "sibs-scrollbar [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:rounded-full " +
   "[&::-webkit-scrollbar-track]:bg-sibs-border [&::-webkit-scrollbar-thumb]:rounded-full " +
@@ -103,7 +105,7 @@ export default function PipelineCardsBoard({
   isLoading = false,
 }) {
   const candidatesByStage = useMemo(() => {
-    return pipelineStages.reduce((acc, stage) => {
+    return visiblePipelineStages.reduce((acc, stage) => {
       acc[stage] = candidates.filter(
         (candidate) => getCandidateStage(candidate) === stage,
       );
@@ -182,7 +184,7 @@ export default function PipelineCardsBoard({
       }`}
     >
       <div className="flex min-w-max gap-3 2xl:gap-4">
-        {pipelineStages.map((stage, stageIndex) => {
+        {visiblePipelineStages.map((stage, stageIndex) => {
           const stageCandidates = candidatesByStage[stage] || [];
           const count = stageCounts[stage] ?? stageCandidates.length;
           const theme =

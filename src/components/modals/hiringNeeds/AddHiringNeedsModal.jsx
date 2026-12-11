@@ -981,6 +981,8 @@ function normalizePosition(row = {}) {
 
     jdLinkStatus,
     jd_link_status: jdLinkStatus,
+    requisitionEligible: row.requisitionEligible === true,
+    requisitionIssue: row.requisitionIssue || "Position eligibility could not be verified.",
 
     status: row.status || "Active",
     departmentAccount,
@@ -1164,7 +1166,7 @@ function CustomSelect({
   const selectedLabel = selectedOption ? optionLabel(selectedOption) : "";
 
   const selectableOptions = useMemo(() => {
-    return searchable ? options.filter((option) => !option.disabled) : options;
+    return searchable ? options.filter((option) => !option.disabled || option.showWhenDisabled) : options;
   }, [options, searchable]);
 
   const filteredOptions = useMemo(() => {
@@ -1289,7 +1291,7 @@ function CustomSelect({
               if (e.key === "Enter") {
                 e.preventDefault();
 
-                const firstOption = filteredOptions[0];
+                const firstOption = filteredOptions.find((option) => !option.disabled);
 
                 if (firstOption) {
                   onChange(optionValue(firstOption), firstOption);
@@ -1330,18 +1332,26 @@ function CustomSelect({
                 <button
                   key={currentValue || currentLabel}
                   type="button"
+                  disabled={option.disabled}
                   onClick={() => {
+                    if (option.disabled) return;
                     onChange(currentValue, option);
                     handleClose();
                   }}
                   className={`flex w-full items-start justify-between gap-2.5 px-3.5 py-2.5 text-left font-jakarta transition ${
-                    selected
+                    option.disabled
+                      ? "cursor-not-allowed bg-slate-50 text-sibs-muted"
+                      : selected
                       ? "bg-orange-50 text-sibs-orange font-extrabold"
                       : "bg-white text-sibs-navy hover:bg-orange-50/50 hover:text-sibs-orange"
                   }`}
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-bold">{currentLabel}</span>
+
+                    {option.disabled && option.raw?.requisitionIssue && (
+                      <span className="mt-1 block whitespace-normal text-[10px] font-semibold text-amber-700">{option.raw.requisitionIssue}</span>
+                    )}
 
                     {currentDescription && (
                       <span className="mt-0.5 block truncate text-[10px] font-semibold text-sibs-muted">
@@ -1868,13 +1878,13 @@ export default function AddHiringNeedsModal({ open, onClose, onStatus }) {
       if (!open) return;
 
       setPositionLoading(true);
+      setOpenPositions([]);
 
       try {
-        const response = await getTalentPoolOpenPositions({
-          page: 1,
-          limit: 500,
-          status: "Active",
-        });
+        const response = await getTalentPoolOpenPositions({ forRequisition: true });
+        if (response?.success === false) {
+          throw new Error(response.message || "Failed to load current available positions.");
+        }
 
         if (!isActive) return;
 
@@ -1882,9 +1892,7 @@ export default function AddHiringNeedsModal({ open, onClose, onStatus }) {
           .map(normalizePosition)
           .filter(
             (item) =>
-              item.positionTitle &&
-              item.jobDescriptionDbId &&
-              item.jdLinkStatus.toLowerCase() !== "unlinked from jd",
+              item.positionTitle && item.openPositionDbId,
           );
 
         const visibleRows = filterHiringNeedPositionsForUser(
@@ -2109,6 +2117,8 @@ export default function AddHiringNeedsModal({ open, onClose, onStatus }) {
       handleReset();
       return;
     }
+
+    if (!position.requisitionEligible) return;
 
     const jobDescriptionDbId = normalizeDbId(
       position.jobDescriptionDbId || position.jobDescriptionId || "",
@@ -2369,7 +2379,9 @@ export default function AddHiringNeedsModal({ open, onClose, onStatus }) {
       return;
     }
 
-    if (!form.openPositionDbId && !form.positionId && !form.positionTitle) {
+    if (!form.openPositionDbId || positionLoading || !openPositions.some(
+      (item) => String(item.id) === String(form.openPositionDbId) && item.requisitionEligible,
+    )) {
       onStatus?.({
         type: "error",
         title: "Required",
@@ -2508,12 +2520,10 @@ export default function AddHiringNeedsModal({ open, onClose, onStatus }) {
     ...openPositions.map((item) => ({
       value: item.id,
       label: item.positionTitle,
-      description:
-        item.departmentAccount ||
-        item.locationSite ||
-        item.accountName ||
-        item.department ||
-        "",
+      description: [item.departmentAccount || item.locationSite, item.positionId]
+        .filter(Boolean).join(" · "),
+      disabled: !item.requisitionEligible,
+      showWhenDisabled: true,
       raw: item,
     })),
   ];

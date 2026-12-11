@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import "./leaves-filters.css";
+import { downloadLeaveAttachment } from "@/lib/axios/getLeaves";
 import {
   AlertCircle,
   CalendarCheck,
@@ -421,6 +423,50 @@ function LeaveModalEmployeeAvatar({ item }) {
   );
 }
 
+function LeaveAttachmentDownload({ leaveId, filename }) {
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState("");
+  const requestRef = useRef(null);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
+
+  async function handleDownload() {
+    if (requestRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setDownloading(true);
+    setError("");
+    try {
+      await downloadLeaveAttachment(leaveId, filename, { signal: controller.signal });
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err?.message || "Unable to download this attachment.");
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
+      if (!controller.signal.aborted) setDownloading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-extrabold text-blue-700">
+        <Paperclip size={15} className="shrink-0 text-blue-600" />
+        <span className="min-w-0 truncate font-mono text-[11.5px]" title={filename}>{filename}</span>
+        <button
+          type="button"
+          onClick={handleDownload}
+          disabled={downloading}
+          aria-busy={downloading}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-blue-700 disabled:cursor-wait disabled:opacity-70"
+        >
+          {downloading && <Loader2 size={12} className="animate-spin" />}
+          {downloading ? "Downloading..." : "Download"}
+        </button>
+      </div>
+      {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"><AlertCircle size={15} className="shrink-0" />{error}</p>}
+    </div>
+  );
+}
+
 function LeaveDetailsModal({
   open,
   item,
@@ -696,21 +742,11 @@ function LeaveDetailsModal({
             <dt className="text-[11px] font-semibold text-sibs-muted mb-1.5">Attachment File</dt>
             <dd>
               {attachmentName ? (
-                <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-extrabold text-blue-700">
-                  <Paperclip size={15} className="shrink-0 text-blue-600" />
-                  <span className="min-w-0 truncate font-mono text-[11.5px]">
-                    {attachmentName}
-                  </span>
-                  <a
-                    href={`/api/leaves/${item.gy_leave_id}/attachment`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    download={attachmentName}
-                    className="shrink-0 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-blue-700"
-                  >
-                    Download
-                  </a>
-                </div>
+                <LeaveAttachmentDownload
+                  key={`${item.gy_leave_id}:${attachmentName}`}
+                  leaveId={item.gy_leave_id}
+                  filename={attachmentName}
+                />
               ) : (
                 <div className="rounded-xl border border-sibs-border bg-sibs-surface px-3 py-2 text-xs font-semibold text-sibs-muted">
                   No attachments provided.
@@ -852,6 +888,8 @@ export default function LeavesTable({
   allDatesView = false,
   maxDateRangeDays,
   onDateFilterChange,
+  dateBasis = "filed",
+  onDateBasisChange,
   canApproveLeave = false,
   approvalLoading = false,
   onApproveLeave,
@@ -935,11 +973,13 @@ export default function LeavesTable({
     (departmentFilter && departmentFilter !== "All") ||
     (accountFilter && accountFilter !== "All") ||
     hasCustomDateRange ||
+    dateBasis !== "filed" ||
     allDatesView
   );
 
   function handleClearLeavesFilters() {
     onDateFilterChange?.();
+    onDateBasisChange?.("filed");
     setSearchInput?.("");
     if (typeof setSearchKeyword === "function") setSearchKeyword("");
     if (typeof onStatusChange === "function") onStatusChange("All");
@@ -966,6 +1006,7 @@ export default function LeavesTable({
     accountFilter,
     dateFrom,
     dateTo,
+    dateBasis,
     allDatesView,
   ]);
 
@@ -1017,112 +1058,137 @@ export default function LeavesTable({
             ) : null}
           </div>
 
-          <div className="mt-3.5 2xl:mt-4 flex flex-col gap-3 overflow-visible xl:flex-row xl:items-end">
-            <div className="relative w-full min-w-0 xl:min-w-[180px] xl:flex-[1_1_220px] 2xl:min-w-[280px] 2xl:flex-[1_1_360px]">
-              <SearchInput
-                label="Search"
-                labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
-                value={searchInput}
-                placeholder="Search by employee, SiBS ID, leave type, or status..."
-                onChange={(e) => setSearchInput(typeof e === "string" ? e : e?.target?.value ?? "")}
-                onKeyDown={handleSearchKeyDown}
-                disabled={loading}
-              />
-            </div>
+          <div className="sibs-leaves-filters mt-3.5 2xl:mt-4">
+            <div className="sibs-leaves-filters-grid">
+              <div
+                className="sibs-leaves-primary-filters"
+                style={{ "--leaves-primary-count": 1 + Number(Boolean(showDepartmentFilter)) + Number(Boolean(showAccountFilter)) }}
+              >
+                <div className="sibs-leaves-search relative w-full min-w-0">
+                  <SearchInput
+                    label="Search"
+                    labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
+                    value={searchInput}
+                    placeholder="Search by employee, SiBS ID, leave type, or status..."
+                    onChange={(e) => setSearchInput(typeof e === "string" ? e : e?.target?.value ?? "")}
+                    onKeyDown={handleSearchKeyDown}
+                    disabled={loading}
+                  />
+                </div>
 
-            <div className="w-full xl:w-[135px] 2xl:w-[180px] xl:flex-none">
-              <SelectDropdown
-                label="Status"
-                labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
-                value={statusFilter || "All"}
-                options={[
-                  { label: "All Statuses", value: "All" },
-                  { label: "Approved", value: "Approved" },
-                  { label: "Pending", value: "Pending" },
-                  { label: "Rejected", value: "Rejected" },
-                ]}
-                onChange={onStatusChange}
-                placeholder="All Statuses"
-                clearable={false}
-                disabled={loading}
-              />
-            </div>
+                <div className="w-full min-w-0">
+                  <SelectDropdown
+                    label="Status"
+                    labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
+                    value={statusFilter || "All"}
+                    options={[
+                      { label: "All Statuses", value: "All" },
+                      { label: "Approved", value: "Approved" },
+                      { label: "Pending", value: "Pending" },
+                      { label: "Rejected", value: "Rejected" },
+                    ]}
+                    onChange={onStatusChange}
+                    placeholder="All Statuses"
+                    clearable={false}
+                    disabled={loading}
+                  />
+                </div>
 
-            {showDepartmentFilter ? (
-              <div className="w-full xl:w-[150px] 2xl:w-[210px] xl:flex-none">
-                <SelectDropdown
-                  className="sibs-leaves-directory-filter"
-                  label="Department"
-                  labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
-                  value={departmentFilter || "All"}
-                  options={[
-                    { label: "All Departments", value: "All" },
-                    ...departmentDropdownOptions,
-                  ]}
-                  onChange={onDepartmentSelect}
-                  searchable
-                  placeholder="All Departments"
-                  clearable={false}
-                  disabled={loading}
-                />
+                {showDepartmentFilter ? (
+                  <div className="w-full min-w-0">
+                    <SelectDropdown
+                      className="sibs-leaves-directory-filter"
+                      label="Department"
+                      labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
+                      value={departmentFilter || "All"}
+                      options={[
+                        { label: "All Departments", value: "All" },
+                        ...departmentDropdownOptions,
+                      ]}
+                      onChange={onDepartmentSelect}
+                      searchable
+                      placeholder="All Departments"
+                      clearable={false}
+                      disabled={loading}
+                    />
+                  </div>
+                ) : null}
+
+                {showAccountFilter ? (
+                  <div className="w-full min-w-0">
+                    <SelectDropdown
+                      className="sibs-leaves-directory-filter"
+                      label="Account"
+                      labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
+                      value={accountFilter || "All"}
+                      options={[
+                        { label: "All Accounts", value: "All" },
+                        ...accountDropdownOptions,
+                      ]}
+                      onChange={onAccountSelect}
+                      searchable
+                      placeholder="All Accounts"
+                      clearable={false}
+                      disabled={loading}
+                    />
+                  </div>
+                ) : null}
+
               </div>
-            ) : null}
+              <div className="sibs-leaves-date-filters">
+                <div className="sibs-leaves-date-basis w-full min-w-0">
+                  <SelectDropdown
+                    label="Date Filter By"
+                    labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
+                    value={dateBasis}
+                    options={[
+                      { label: "Date Filed", value: "filed" },
+                      { label: "Leave Date", value: "leave" },
+                    ]}
+                    onChange={onDateBasisChange}
+                    clearable={false}
+                    disabled={loading}
+                  />
+                </div>
 
-            {showAccountFilter ? (
-              <div className="w-full xl:w-[150px] 2xl:w-[210px] xl:flex-none">
-                <SelectDropdown
-                  className="sibs-leaves-directory-filter"
-                  label="Account"
-                  labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
-                  value={accountFilter || "All"}
-                  options={[
-                    { label: "All Accounts", value: "All" },
-                    ...accountDropdownOptions,
-                  ]}
-                  onChange={onAccountSelect}
-                  searchable
-                  placeholder="All Accounts"
-                  clearable={false}
-                  disabled={loading}
-                />
+                <div className="w-full min-w-0">
+                  <label className="mb-1 block font-jakarta sibs-text-micro font-extrabold tracking-normal text-sibs-navy">
+                    From Date
+                  </label>
+                  <DatePicker
+                    value={dateFrom || ""}
+                    min={LEAVES_MIN_DATE}
+                    max={dateTo || undefined}
+                    onChange={(val) => handleLeavesDateFromChange(val)}
+                    disabled={loading}
+                    hideLabel
+                    placeholder="Select date"
+                    clearable
+                    showToday
+                  />
+                </div>
+
+                <div className="w-full min-w-0">
+                  <label className="mb-1 block font-jakarta sibs-text-micro font-extrabold tracking-normal text-sibs-navy">
+                    To Date
+                  </label>
+                  <DatePicker
+                    value={dateTo || ""}
+                    min={dateFrom && dateFrom >= LEAVES_MIN_DATE ? dateFrom : LEAVES_MIN_DATE}
+                    onChange={(val) => handleLeavesDateToChange(val)}
+                    disabled={loading}
+                    hideLabel
+                    placeholder="Select date"
+                    clearable
+                    showToday
+                  />
+                </div>
+
               </div>
-            ) : null}
-
-            <div className="w-full xl:w-[165px] 2xl:w-[195px] xl:flex-none">
-              <label className="mb-1 block font-jakarta sibs-text-micro font-extrabold tracking-normal text-sibs-navy">
-                From Date
-              </label>
-              <DatePicker
-                value={dateFrom || ""}
-                min={LEAVES_MIN_DATE}
-                max={dateTo || undefined}
-                onChange={(val) => handleLeavesDateFromChange(val)}
-                disabled={loading}
-                hideLabel
-                placeholder="Select date"
-                clearable
-                showToday
-              />
-            </div>
-
-            <div className="w-full xl:w-[165px] 2xl:w-[195px] xl:flex-none">
-              <label className="mb-1 block font-jakarta sibs-text-micro font-extrabold tracking-normal text-sibs-navy">
-                To Date
-              </label>
-              <DatePicker
-                value={dateTo || ""}
-                min={dateFrom && dateFrom >= LEAVES_MIN_DATE ? dateFrom : LEAVES_MIN_DATE}
-                onChange={(val) => handleLeavesDateToChange(val)}
-                disabled={loading}
-                hideLabel
-                placeholder="Select date"
-                clearable
-                showToday
-              />
             </div>
 
             {hasActiveFilters ? (
-              <div className="flex w-full min-w-0 items-end xl:w-auto xl:flex-none">
+              <div className="mt-3 flex w-full min-w-0 justify-end">
                 <button
                   type="button"
                   onClick={handleClearLeavesFilters}
@@ -1202,7 +1268,7 @@ export default function LeavesTable({
                     </thead>
 
                     <tbody
-                      key={`${page}-${searchKeyword}-${searchSubmitVersion}-${statusFilter}-${departmentFilter}-${accountFilter}-${dateFrom}-${dateTo}-${loading}`}
+                      key={`${page}-${searchKeyword}-${searchSubmitVersion}-${statusFilter}-${departmentFilter}-${accountFilter}-${dateBasis}-${dateFrom}-${dateTo}-${loading}`}
                       className="divide-y divide-sibs-border"
                     >
                       {loading ? (

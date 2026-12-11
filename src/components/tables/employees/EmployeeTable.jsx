@@ -10,7 +10,6 @@ import {
   Mail,
   MapPin,
   Phone,
-  Search,
   UserRound,
   UserRoundCheck,
 } from "lucide-react";
@@ -22,6 +21,7 @@ import {
   getEmployeePdsPreviewUrl,
 } from "@/lib/axios/getEmployee";
 import ConfirmModal from "@/components/ui/ConfirmModal";
+import { SearchSubmitButton } from "@/components/ui/SearchInput";
 import DirectoryAvatarCircle from "@/components/ui/DirectoryAvatarCircle";
 import { useUser } from "@/services/context/UserContext";
 import { sanitizeDisplayFullName, sanitizeMiddleName } from "@/lib/utils/employees/employeeNameDisplay.js";
@@ -1161,12 +1161,7 @@ export default function EmployeeTable({
     setSearch?.(nextSearch);
   }
 
-  function handleEmployeeSearchKeyDown(event) {
-    if (event.key !== "Enter") return;
 
-    event.preventDefault();
-    submitSearch();
-  }
 
   function resetToFirstPage() {
     setPage?.(1);
@@ -1235,7 +1230,8 @@ export default function EmployeeTable({
               value={searchInput}
               placeholder="Search by employee, SIBS ID, department, or account..."
               onChange={(value) => setSearchInput?.(value)}
-              onKeyDown={handleEmployeeSearchKeyDown}
+              onSearch={submitSearch}
+              showMobileSearch={false}
             />
           </div>
 
@@ -1277,14 +1273,7 @@ export default function EmployeeTable({
           ) : null}
         </div>
 
-        <button
-          type="button"
-          onClick={submitSearch}
-          className="sibs-btn-primary mt-4 inline-flex h-10 w-full items-center justify-center gap-2 text-xs font-extrabold lg:hidden"
-        >
-          <Search size={15} />
-          Apply Search
-        </button>
+        <SearchSubmitButton onSearch={submitSearch} className="mt-4" />
       </div>
 
       <div className="min-h-0 flex-1 p-4 sm:p-5 2xl:p-6">

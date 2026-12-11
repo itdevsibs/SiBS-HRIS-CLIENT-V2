@@ -24,6 +24,7 @@ import {
   FileCog,
   FileText,
   Headset,
+  IdCard,
   HeartHandshake,
   Gift,
   GraduationCap,
@@ -71,7 +72,6 @@ import {
   getVisibleSidebarGroups,
   hasSidebarGroupAttention,
   isSidebarGroupActive,
-  isSidebarGroupOpen,
 } from "../../lib/utils/sidebarNavigation";
 import {
   DASHBOARD_ACCESS,
@@ -612,9 +612,8 @@ export default function Sidebar() {
 
   const [mounted, setMounted] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [openGroupIds, setOpenGroupIds] = useState({});
+  const [workspaceSelection, setWorkspaceSelection] = useState(null);
   const activeCandidateCountRef = useRef(null);
-  const [closedActiveGroup, setClosedActiveGroup] = useState(null);
   const [flyoutGroupId, setFlyoutGroupId] = useState(null);
   const [flyoutPosition, setFlyoutPosition] = useState({ top: 96 });
   const flyoutRef = useRef(null);
@@ -1404,9 +1403,15 @@ export default function Sidebar() {
       allowedUsers: [1, 2, 3, 6, 7, 8, 9, 10],
     },
     {
-      name: "Onboarding",
+      name: "Employee Onboarding",
       icon: ClipboardCheck,
       path: "/recruitment/onboarding",
+      allowedUsers: [1, 2, 3, 6, 7],
+    },
+    {
+      name: "ID Creation Tracker",
+      icon: IdCard,
+      path: "/recruitment/id-creation-tracker",
       allowedUsers: [1, 2, 3, 6, 7],
     },
     {
@@ -1529,10 +1534,18 @@ export default function Sidebar() {
         recruitmentMenu.find((item) => item.path === "/recruitment/offers"),
         recruitmentMenu.find((item) => item.path === "/recruitment/new-hire-orientation"),
         recruitmentMenu.find((item) => item.path === "/public/applicant-portal"),
+        recruitmentMenu.find((item) => item.path === "/recruitment/id-creation-tracker"),
+        recruitmentMenu.find((item) => item.path === "/recruitment/candidate-experience"),
+      ].filter(Boolean),
+    },
+    {
+      id: "onboarding",
+      name: "Onboarding",
+      icon: ClipboardCheck,
+      items: [
         recruitmentMenu.find((item) => item.path === "/recruitment/onboarding"),
         recruitmentMenu.find((item) => item.path === "/recruitment/esep-coaching"),
         recruitmentMenu.find((item) => item.path === "/recruitment/trainer-monitoring"),
-        recruitmentMenu.find((item) => item.path === "/recruitment/candidate-experience"),
       ].filter(Boolean),
     },
     {
@@ -1610,7 +1623,22 @@ export default function Sidebar() {
     getAdminAccess(user),
   );
 
+  // Exactly one workspace may be expanded. Keep the active workspace open
+  // unless the user explicitly opens another workspace to navigate there.
+  const activeWorkspaceId =
+    visibleAdminGroups.find((group) => isSidebarGroupActive(group, pathname))
+      ?.id ?? null;
+  const openWorkspaceId =
+    workspaceSelection?.pathname === pathname
+      ? workspaceSelection.groupId ?? activeWorkspaceId
+      : activeWorkspaceId;
+
+  useEffect(() => {
+    setWorkspaceSelection(null);
+  }, [pathname]);
+
   const handleLinkClick = () => {
+    setWorkspaceSelection(null);
     setFlyoutGroupId(null);
     if (isMobile) {
       setMobileOpen(false);
@@ -1831,12 +1859,7 @@ export default function Sidebar() {
   const renderNavigationGroup = (group) => {
     const GroupIcon = group.icon;
     const isActive = isSidebarGroupActive(group, pathname);
-    const isOpen = isSidebarGroupOpen(
-      group,
-      pathname,
-      openGroupIds,
-      closedActiveGroup,
-    );
+    const isOpen = openWorkspaceId === group.id;
     const isCollapsedMode = !isMobile && collapsed;
     const hasAttention = hasSidebarGroupAttention(
       group,
@@ -1859,19 +1882,19 @@ export default function Sidebar() {
         return;
       }
 
-      if (isActive) {
-        setClosedActiveGroup((current) =>
-          current?.groupId === group.id && current?.pathname === pathname
-            ? null
-            : { groupId: group.id, pathname },
-        );
-        return;
-      }
+      setWorkspaceSelection((current) => {
+        const currentId =
+          current?.pathname === pathname
+            ? current.groupId ?? activeWorkspaceId
+            : activeWorkspaceId;
 
-      setOpenGroupIds((current) => ({
-        ...current,
-        [group.id]: !current[group.id],
-      }));
+        // Clicking the workspace that owns the current page must not hide it.
+        // Closing a different workspace returns to the active page's group.
+        return {
+          pathname,
+          groupId: currentId === group.id ? activeWorkspaceId : group.id,
+        };
+      });
     };
 
     const handleGroupKeyDown = (event) => {

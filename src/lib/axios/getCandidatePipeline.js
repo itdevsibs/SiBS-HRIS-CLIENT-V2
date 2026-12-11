@@ -108,9 +108,14 @@ export async function getApprovedHiringNeeds() {
   try {
     const response = await api.get("/api/hiring-needs", {
       withCredentials: true,
+      params: { _t: Date.now() },
     });
 
     const payload = unwrapResponse(response);
+
+    if (payload?.success === false) {
+      throw new Error(payload.message || "Failed to fetch approved hiring needs.");
+    }
 
     const rows = Array.isArray(payload)
       ? payload
@@ -122,17 +127,27 @@ export async function getApprovedHiringNeeds() {
             ? payload.rows
             : Array.isArray(payload?.items)
               ? payload.items
-              : [];
+              : null;
+    if (!rows) throw new Error("Unexpected Hiring Needs response. Please retry.");
 
-    const approvedRows = rows
-      .map(normalizeHiringNeed)
-      .filter(isApprovedHiringNeed);
+    const normalizedRows = rows.map(normalizeHiringNeed);
+    const approvedRows = normalizedRows.filter(isApprovedHiringNeed);
+    const diagnostics = {
+      total: normalizedRows.length,
+      approved: approvedRows.length,
+      expiredApproved: normalizedRows.filter((item) =>
+        cleanText(item.approvalDecisionStatus || item.approval_decision_status).toLowerCase() === "approved" &&
+        (item.isExpired === true || item.is_expired === true ||
+          cleanText(item.approvalStatus || item.approval_status).toLowerCase() === "expired")
+      ).length,
+    };
 
     return {
       success: true,
       data: approvedRows,
       hiringNeeds: approvedRows,
       rows: approvedRows,
+      diagnostics,
     };
   } catch (err) {
     console.error(

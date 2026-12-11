@@ -40,7 +40,7 @@ export default function RecruitmentSettingsPanelRouter({
 
   if (activeTab === "Approval Rules") {
     return (
-      <div className="sibs-card overflow-hidden p-5 shadow-sm">
+      <div className="sibs-card min-w-0 overflow-visible p-4 sm:p-5 2xl:p-6 shadow-sm">
         <ApprovalRulesSettings />
       </div>
     );

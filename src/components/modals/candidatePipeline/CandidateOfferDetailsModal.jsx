@@ -6,16 +6,15 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Check,
   ChevronDown,
   Loader2,
-  Search,
   RefreshCw,
 } from "lucide-react";
 
 import { getApprovedHiringNeeds } from "../../../lib/axios/getCandidatePipeline";
 import { buildApprovedReprofileOptions, matchesApprovedPrfAssignment } from "../../../lib/utils/candidatePipeline/offerReprofile";
 import StatusModal from "../StatusModal";
+import SearchInput from "@/components/ui/SearchInput";
 
 import CandidatePipelineModalShell, {
   CandidateModalPrimaryButton,
@@ -206,299 +205,69 @@ function getSuggestedReprofileOption(
 }
 
 function HrisDropdown({
-  label,
-  required = false,
-  placeholder = "Select option",
-  value = "",
-  options = [],
-  onChange,
-  disabled = false,
-  loading = false,
-  searchable = true,
+  label, required = false, placeholder = "Search...", value = "",
+  options = [], onChange, disabled = false, loading = false,
   emptyText = "No options found.",
 }) {
-  const wrapperRef = useRef(null);
-  const searchInputRef = useRef(null);
-
-  const [open, setOpen] = useState(false);
-  const [keyword, setKeyword] = useState("");
-
-  const selectedOption = useMemo(() => {
-    return options.find((option) => String(option.value) === String(value));
-  }, [options, value]);
-
+  const [draft, setDraft] = useState("");
+  const [submitted, setSubmitted] = useState("");
+  const selected = options.find((option) => String(option.value) === String(value));
   const filteredOptions = useMemo(() => {
-    const searchText = normalizeKey(keyword);
-
-    if (!searchText) return options;
-
+    const terms = normalizeKey(submitted).replace(/[^a-z0-9]+/g, " ").split(" ").filter(Boolean);
     return options.filter((option) => {
-      const haystack = normalizeKey(
-        [
-          option.label,
-          option.subLabel,
-          option.roleTitle,
-          option.account,
-          option.department,
-          option.searchText,
-        ]
-          .filter(Boolean)
-          .join(" "),
-      );
-
-      return haystack.includes(searchText);
+      const haystack = normalizeKey([option.label, option.subLabel, option.searchText, option.value].join(" ")).replace(/[^a-z0-9]+/g, " ");
+      return terms.every((term) => haystack.includes(term));
     });
-  }, [options, keyword]);
-
-  const controlText = selectedOption?.label || cleanText(value) || "";
-  const inputValue = open ? keyword : controlText;
-  const inputPlaceholder = loading
-    ? "Loading options..."
-    : controlText || placeholder;
-
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (!wrapperRef.current) return;
-
-      if (!wrapperRef.current.contains(event.target)) {
-        setOpen(false);
-        setKeyword("");
-      }
-    }
-
-    function handleEscape(event) {
-      if (event.key === "Escape") {
-        setOpen(false);
-        setKeyword("");
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside);
-    document.addEventListener("keydown", handleEscape);
-
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (open && searchable) {
-      window.setTimeout(() => searchInputRef.current?.focus?.(), 50);
-    }
-  }, [open, searchable]);
-
-  function openDropdown() {
-    if (disabled) return;
-    setOpen(true);
-  }
-
-  function toggleDropdown(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (disabled) return;
-
-    setOpen((previous) => {
-      const nextOpen = !previous;
-
-      if (nextOpen) {
-        setKeyword("");
-        window.setTimeout(() => searchInputRef.current?.focus?.(), 50);
-      }
-
-      return nextOpen;
-    });
-  }
-
-  function handleSearchFocus() {
-    if (disabled) return;
-
-    setKeyword("");
-    setOpen(true);
-  }
-
-  function handleSearchChange(event) {
-    setKeyword(event.target.value);
-    setOpen(true);
-  }
-
-  function handleSearchKeyDown(event) {
-    if (event.key === "Escape") {
-      setOpen(false);
-      setKeyword("");
-      event.currentTarget.blur();
-      return;
-    }
-
-    if (event.key === "Enter") {
-      event.preventDefault();
-
-      if (filteredOptions.length > 0) {
-        handleSelect(filteredOptions[0]);
-      }
-    }
-  }
-
-  function handleSelect(option) {
-    onChange?.(option);
-    setOpen(false);
-    setKeyword("");
-  }
+  }, [options, submitted]);
 
   return (
-    <div ref={wrapperRef} className="relative min-w-0">
-      {label && (
-        <label className="mb-1 block text-[11px] font-extrabold uppercase tracking-wide text-sibs-navy">
-          {label} {required && <span className="text-red-500">*</span>}
-        </label>
-      )}
-
-      {searchable ? (
-        <div
-          onClick={openDropdown}
-          className={`flex h-12 w-full min-w-0 items-center gap-3 rounded-[10px] border px-4 text-left text-sm font-extrabold shadow-sm outline-none transition ${
-            open
-              ? "border-sibs-navy ring-4 ring-sibs-navy/10"
-              : "border-sibs-border hover:border-sibs-navy/50 hover:bg-sibs-surface"
-          } ${
-            disabled
-              ? "cursor-not-allowed bg-sibs-surface text-sibs-muted"
-              : "cursor-text bg-white text-sibs-navy"
-          }`}
-        >
-          <Search
-            size={17}
-            className={`shrink-0 ${
-              disabled ? "text-sibs-muted" : "text-sibs-navy"
-            }`}
-          />
-
-          <input
-            ref={searchInputRef}
-            value={inputValue}
-            disabled={disabled || loading}
-            onFocus={handleSearchFocus}
-            onChange={handleSearchChange}
-            onKeyDown={handleSearchKeyDown}
-            placeholder={inputPlaceholder}
-            className="h-full min-w-0 flex-1 bg-transparent text-sm font-extrabold text-sibs-navy outline-none placeholder:text-sibs-muted disabled:cursor-not-allowed disabled:text-sibs-muted"
-          />
-
-          {loading ? (
-            <Loader2
-              size={18}
-              className="shrink-0 animate-spin text-sibs-navy"
-            />
-          ) : (
-            <button
-              type="button"
-              tabIndex={-1}
-              disabled={disabled}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={toggleDropdown}
-              className="shrink-0 rounded-[10px] p-1 text-sibs-navy transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:text-sibs-muted disabled:hover:bg-transparent"
-            >
-              <ChevronDown
-                size={18}
-                className={`transition-transform ${open ? "rotate-180" : ""}`}
-              />
-            </button>
-          )}
+    <div className="min-w-0 space-y-2">
+      <SearchInput
+        label={required ? `${label} *` : label}
+        labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
+        value={draft}
+        onChange={setDraft}
+        onClear={() => { setDraft(""); setSubmitted(""); onChange?.(null); }}
+        onSearch={setSubmitted}
+        placeholder={placeholder}
+        disabled={disabled}
+        searching={loading}
+        ariaLabel={label}
+        autoComplete="off"
+      />
+      {selected && (
+        <div className="rounded-[10px] border border-sibs-border bg-sibs-surface px-3 py-2 sibs-text-xs font-semibold text-sibs-navy">
+          Selected: {selected.label} · {selected.subLabel}
         </div>
-      ) : (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={toggleDropdown}
-          className={`flex h-12 w-full min-w-0 items-center justify-between gap-3 rounded-[10px] border px-4 text-left text-sm font-extrabold shadow-sm outline-none transition ${
-            open
-              ? "border-sibs-navy ring-4 ring-sibs-navy/10"
-              : "border-sibs-border hover:border-sibs-navy/50 hover:bg-sibs-surface"
-          } ${
-            disabled
-              ? "cursor-not-allowed bg-sibs-surface text-sibs-muted"
-              : "bg-white text-sibs-navy"
-          }`}
-        >
-          <span
-            className={`min-w-0 flex-1 truncate ${
-              selectedOption ? "text-sibs-navy" : "text-sibs-muted"
-            }`}
-          >
-            {loading
-              ? "Loading options..."
-              : selectedOption?.label || cleanText(value) || placeholder}
-          </span>
-
-          {loading ? (
-            <Loader2
-              size={18}
-              className="shrink-0 animate-spin text-sibs-navy"
-            />
-          ) : (
-            <ChevronDown
-              size={18}
-              className={`shrink-0 transition-transform ${
-                disabled ? "text-sibs-muted" : "text-sibs-navy"
-              } ${open ? "rotate-180" : ""}`}
-            />
-          )}
-        </button>
       )}
-
-      <div
-        className={`sibs-animated-dropdown absolute left-0 right-0 top-[calc(100%+8px)] z-[10080] ${
-          open && !disabled ? "open" : "closed"
-        }`}
-      >
-        <div className="sibs-animated-dropdown-inner">
-          <div className="sibs-animated-dropdown-box overflow-hidden rounded-[10px] border border-sibs-border bg-white shadow-[0_18px_45px_rgba(15,23,42,0.18)]">
-            <div className="max-h-72 overflow-y-auto py-2">
-            {filteredOptions.length > 0 ? (
-              filteredOptions.map((option) => {
-                const active = String(option.value) === String(value);
-
-                return (
-                  <button
-                    key={`${option.value}-${option.label}`}
-                    type="button"
-                    onClick={() => handleSelect(option)}
-                    className={`flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition ${
-                      active
-                        ? "bg-sky-50 text-sibs-navy"
-                        : "bg-white text-sibs-navy hover:bg-sky-50/50 hover:text-sibs-navy"
-                    }`}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-extrabold">
-                        {option.label}
-                      </span>
-
-                      {option.subLabel && (
-                        <span className="mt-0.5 block truncate text-xs font-semibold text-sibs-muted">
-                          {option.subLabel}
-                        </span>
-                      )}
-                    </span>
-
-                    {active && (
-                      <Check
-                        size={17}
-                        className="mt-0.5 shrink-0 text-sibs-navy"
-                      />
-                    )}
-                  </button>
-                );
-              })
-            ) : (
-              <div className="px-4 py-5 text-center text-sm font-bold text-sibs-muted">
-                {emptyText}
-              </div>
-            )}
-            </div>
+      <div aria-live="polite" className="rounded-[10px] border border-sibs-border bg-white">
+        {loading ? (
+          <div className="flex items-center gap-2 px-3 py-3 sibs-text-xs text-sibs-muted">
+            <Loader2 size={15} className="animate-spin" /> Loading hiring requirements...
           </div>
-        </div>
+        ) : filteredOptions.length ? (
+          <div className="max-h-52 overflow-y-auto sibs-scrollbar">
+            {filteredOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                disabled={disabled}
+                aria-pressed={String(option.value) === String(value)}
+                onClick={() => onChange?.(option)}
+                className={`block w-full border-b border-sibs-border px-3 py-2.5 text-left last:border-b-0 hover:bg-sibs-cream-light ${
+                  String(option.value) === String(value) ? "bg-sibs-cream-light text-sibs-orange" : "text-sibs-navy"
+                }`}
+              >
+                <span className="block break-words sibs-text-xs font-extrabold">{option.label}</span>
+                <span className="mt-1 block break-words sibs-text-xs font-semibold text-sibs-muted">{option.subLabel}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="px-3 py-3 sibs-text-xs font-semibold text-sibs-muted">
+            {options.length ? "No hiring requirements match your search." : emptyText}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -680,6 +449,8 @@ export default function CandidateOfferDetailsModal({
   const [approvedHiringNeeds, setApprovedHiringNeeds] = useState([]);
   const [isLoadingHiringNeeds, setIsLoadingHiringNeeds] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [hiringNeedsDiagnostics, setHiringNeedsDiagnostics] = useState(null);
+  const [hiringNeedsReload, setHiringNeedsReload] = useState(0);
   const [reprofileOpen, setReprofileOpen] = useState(false);
   const [selectedReprofileId, setSelectedReprofileId] = useState("");
   const [isSavingReprofile, setIsSavingReprofile] = useState(false);
@@ -809,6 +580,7 @@ export default function CandidateOfferDetailsModal({
 
       setIsLoadingHiringNeeds(true);
       setLoadError("");
+      setHiringNeedsDiagnostics(null);
 
       try {
         const response = await getApprovedHiringNeeds();
@@ -832,6 +604,7 @@ export default function CandidateOfferDetailsModal({
           .filter((item) => item.id && item.label);
 
         setApprovedHiringNeeds(normalizedRows);
+        setHiringNeedsDiagnostics(response?.diagnostics || null);
       } catch (error) {
         if (!active) return;
 
@@ -863,7 +636,7 @@ export default function CandidateOfferDetailsModal({
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [open, hiringNeedsReload]);
 
   const candidateRoleTitle = cleanText(
     form?.roleTitle || candidate?.roleTitle || candidate?.openPosition,
@@ -1150,6 +923,8 @@ export default function CandidateOfferDetailsModal({
                         setSelectedReprofileId(
                           suggestedReprofileOption?.value || "",
                         );
+                        setIsLoadingHiringNeeds(true);
+                        setHiringNeedsReload((previous) => previous + 1);
                         setReprofileOpen(true);
                       }}
                       className="absolute right-1.5 top-1/2 inline-flex h-7.5 2xl:h-8 -translate-y-1/2 items-center justify-center gap-1.5 rounded-[10px] border border-sibs-border bg-white px-2.5 2xl:px-3 text-[10px] font-extrabold text-sibs-navy transition hover:border-sibs-orange/35 hover:bg-sibs-cream-light hover:text-sibs-orange focus:border-red-400 focus:outline-none focus:ring-4 focus:ring-red-100"
@@ -1307,14 +1082,14 @@ export default function CandidateOfferDetailsModal({
           badge="Approved PRF"
           onClose={() => setReprofileOpen(false)}
           closeDisabled={isSavingReprofile}
-          maxWidth="max-w-lg"
+          maxWidth="max-w-2xl"
           zIndex="z-[10100]"
           footer={
             <div className="flex justify-end gap-2.5 sm:gap-3">
               <CandidateModalSecondaryButton type="button" disabled={isSavingReprofile} onClick={() => setReprofileOpen(false)}>
                 Cancel
               </CandidateModalSecondaryButton>
-              <CandidateModalPrimaryButton type="button" disabled={isSavingReprofile} onClick={handleSaveReprofile}>
+              <CandidateModalPrimaryButton type="button" disabled={isSavingReprofile || isLoadingHiringNeeds || !!loadError || !reprofileOptions.some((option) => String(option.value) === String(selectedReprofileId))} onClick={handleSaveReprofile}>
                 {isSavingReprofile && <Loader2 size={15} className="animate-spin" />}
                 Save Reprofile
               </CandidateModalPrimaryButton>
@@ -1334,8 +1109,18 @@ export default function CandidateOfferDetailsModal({
                 options={reprofileOptions}
                 onChange={(option) => setSelectedReprofileId(option?.value || "")}
                 loading={isLoadingHiringNeeds}
-                emptyText={loadError || "No approved Hiring Needs are available."}
+                disabled={isSavingReprofile}
+                emptyText={loadError
+                  ? "Unable to load Hiring Needs. Retry below."
+                  : hiringNeedsDiagnostics?.expiredApproved && !hiringNeedsDiagnostics?.approved
+                    ? `${hiringNeedsDiagnostics.expiredApproved} previously approved requirement(s) have expired. A current approved requisition is required.`
+                    : "No eligible approved hiring requisitions are available. Check approval status, due date and remaining headcount in Hiring Needs Intake."}
               />
+              {loadError && (
+                <button type="button" className="mt-2 sibs-text-xs font-bold text-sibs-orange" onClick={() => setHiringNeedsReload((previous) => previous + 1)}>
+                  Retry loading Hiring Needs
+                </button>
+              )}
             </CandidateModalSection>
           </div>
         </CandidatePipelineModalShell>

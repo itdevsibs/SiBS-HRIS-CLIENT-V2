@@ -2577,6 +2577,7 @@ export {
   AUTHORIZED_TRAINERS,
   DEFAULT_SIMULATED_DATE,
   NHOProvider,
+  NHOContext,
   addCalendarDays,
   calendarDaysBetween,
   checkSevenDayNotice,

@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useMemo } from "react";
 import { CheckCircle2, MessageSquareText, PencilLine } from "lucide-react";
 
-import SibsLogo from "../../../../../assets/SiBS_Logo.svg";
 import { formatDate, getTodayDate } from "../../../FormatDateTime";
 import { SelectDropdown, DatePicker, StatusBadge } from "../../../../ui";
+
+const SibsLogo = `${import.meta.env.BASE_URL}SiBSLogoNavy.png`;
 
 const RecordInfoRevisionContext = createContext(null);
 
@@ -376,7 +377,7 @@ function DocumentRecordInfoTable({
 
             src={SibsLogo}
 
-            alt="SiBS Logo"
+            alt="SiBS — Human Expertise. Technology Forward."
 
             className="jd-manual-mobile-logo h-auto w-full max-w-[230px] object-contain"
 
@@ -677,7 +678,7 @@ function DocumentRecordInfoTable({
 
               src={SibsLogo}
 
-              alt="SiBS Logo"
+              alt="SiBS — Human Expertise. Technology Forward."
 
               className="jd-manual-header-logo h-auto w-full max-w-[180px] object-contain"
 

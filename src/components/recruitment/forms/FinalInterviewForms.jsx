@@ -3711,79 +3711,86 @@ export default function FinalInterviewForms({ publicMode = false }) {
           {/* 1. Interview Header & Candidate Identity */}
           <header className="sibs-card px-5 py-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="sibs-page-title text-sibs-navy">
-                    {isSubmittedView
-                      ? "Final Interview Evaluation · Submitted"
-                      : "Final Interview Evaluation"}
-                  </h1>
-                  <span
-                    className={
-                      isSubmittedView
-                        ? "sibs-badge-success"
-                        : requestedViewMode
-                          ? "sibs-badge-neutral"
-                          : "sibs-badge-info"
-                    }
-                  >
-                    {recruitmentStageDisplay}
-                  </span>
-                </div>
+              <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+                <img
+                  src={`${import.meta.env.BASE_URL}SiBSLogoNavy.png`}
+                  alt="SiBS — Human Expertise. Technology Forward."
+                  className="block h-auto w-[160px] max-w-full shrink-0 object-contain sm:w-[180px] xl:w-[200px]"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="sibs-page-title text-sibs-navy">
+                      {isSubmittedView
+                        ? "Final Interview Evaluation · Submitted"
+                        : "Final Interview Evaluation"}
+                    </h1>
+                    <span
+                      className={
+                        isSubmittedView
+                          ? "sibs-badge-success"
+                          : requestedViewMode
+                            ? "sibs-badge-neutral"
+                            : "sibs-badge-info"
+                      }
+                    >
+                      {recruitmentStageDisplay}
+                    </span>
+                  </div>
 
-                <p className="mt-1 text-[13px] 2xl:text-sm font-bold text-sibs-navy">
-                  {candidateDisplayName}{" "}
-                  <span className="font-normal text-slate-400">|</span>{" "}
-                  <span className="font-semibold text-sibs-text-secondary">
-                    {appliedPositionDisplay}
-                  </span>
-                </p>
+                  <p className="mt-1 text-[13px] 2xl:text-sm font-bold text-sibs-navy">
+                    {candidateDisplayName}{" "}
+                    <span className="font-normal text-slate-400">|</span>{" "}
+                    <span className="font-semibold text-sibs-text-secondary">
+                      {appliedPositionDisplay}
+                    </span>
+                  </p>
 
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-sibs-muted">
-                  <span>
-                    Candidate ID:{" "}
-                    <strong className="font-bold text-sibs-navy">
-                      {candidateId || "—"}
-                    </strong>
-                  </span>
-                  <span>
-                    App ID:{" "}
-                    <strong className="font-bold text-sibs-navy">
-                      {effectiveCandidateApplicationId || "—"}
-                    </strong>
-                  </span>
-                  <span>
-                    Interview Date:{" "}
-                    <strong className="font-bold text-sibs-navy">
-                      {interviewScheduleDisplay}
-                    </strong>
-                  </span>
-                  {assignedInterviewerDisplay !== "—" && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-sibs-muted">
                     <span>
-                      Interviewer:{" "}
+                      Candidate ID:{" "}
                       <strong className="font-bold text-sibs-navy">
-                        {assignedInterviewerDisplay}
+                        {candidateId || "—"}
                       </strong>
                     </span>
-                  )}
-                  <span>
-                    Form:{" "}
-                    <strong className="font-bold text-sibs-navy">
-                      {activeForm?.name ||
-                        activeForm?.formName ||
-                        activeForm?.form_name ||
-                        jobEvaluationFormName ||
-                        "Job Evaluation Form"}
-                    </strong>
-                  </span>
-                  {!publicMode && (
                     <span>
-                      Passing:{" "}
+                      App ID:{" "}
                       <strong className="font-bold text-sibs-navy">
-                        {passingScore}%
+                        {effectiveCandidateApplicationId || "—"}
                       </strong>
                     </span>
-                  )}
+                    <span>
+                      Interview Date:{" "}
+                      <strong className="font-bold text-sibs-navy">
+                        {interviewScheduleDisplay}
+                      </strong>
+                    </span>
+                    {assignedInterviewerDisplay !== "—" && (
+                      <span>
+                        Interviewer:{" "}
+                        <strong className="font-bold text-sibs-navy">
+                          {assignedInterviewerDisplay}
+                        </strong>
+                      </span>
+                    )}
+                    <span>
+                      Form:{" "}
+                      <strong className="font-bold text-sibs-navy">
+                        {activeForm?.name ||
+                          activeForm?.formName ||
+                          activeForm?.form_name ||
+                          jobEvaluationFormName ||
+                          "Job Evaluation Form"}
+                      </strong>
+                    </span>
+                    {!publicMode && (
+                      <span>
+                        Passing:{" "}
+                        <strong className="font-bold text-sibs-navy">
+                          {passingScore}%
+                        </strong>
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 

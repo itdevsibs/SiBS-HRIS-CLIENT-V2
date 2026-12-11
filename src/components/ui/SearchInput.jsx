@@ -1,5 +1,22 @@
 import React from "react";
-import { Search, X } from "lucide-react";
+import { Loader2, Search, X } from "lucide-react";
+
+// Shared mobile-only action for manually submitted searches.
+export function SearchSubmitButton({
+  onSearch, disabled = false, loading = false, className = "", label = "Apply Search",
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSearch}
+      disabled={disabled || loading}
+      className={`sibs-btn-primary inline-flex h-10 w-full items-center justify-center gap-2 text-xs font-extrabold lg:hidden disabled:cursor-not-allowed disabled:opacity-60 ${className}`.trim()}
+    >
+      {loading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Search size={15} aria-hidden="true" />}
+      {label}
+    </button>
+  );
+}
 
 export default function SearchInput({
   value = "",
@@ -16,6 +33,11 @@ export default function SearchInput({
   ariaLabel,
   "aria-label": ariaLabelProp,
   id,
+  onSearch,
+  searchDisabled = false,
+  searching = false,
+  showMobileSearch = true,
+  onKeyDown,
   ...props
 }) {
   const generatedId = React.useId();
@@ -31,6 +53,18 @@ export default function SearchInput({
     } else {
       onChange?.("", null);
     }
+  };
+
+  const submitSearch = () => {
+    if (!disabled && !searchDisabled && !searching) onSearch?.(String(value ?? "").trim());
+  };
+
+  const handleKeyDown = (event) => {
+    onKeyDown?.(event);
+    if (event.defaultPrevented || !onSearch || event.key !== "Enter" ||
+        event.nativeEvent?.isComposing || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    submitSearch();
   };
 
   const hasValue = Boolean(value && String(value).trim().length > 0);
@@ -61,6 +95,7 @@ export default function SearchInput({
           type="text"
           value={value}
           onChange={handleChange}
+          onKeyDown={handleKeyDown}
           placeholder={placeholder}
           disabled={disabled}
           aria-label={ariaLabelProp || ariaLabel || label || placeholder}
@@ -79,6 +114,14 @@ export default function SearchInput({
           </button>
         )}
       </div>
+      {onSearch && showMobileSearch && (
+        <SearchSubmitButton
+          onSearch={submitSearch}
+          disabled={disabled || searchDisabled}
+          loading={searching}
+          className="mt-3"
+        />
+      )}
     </div>
   );
 }

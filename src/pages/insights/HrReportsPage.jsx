@@ -14,6 +14,7 @@ import api from "@/lib/axios/api-template";
 import {useUser} from "@/services/context/UserContext";
 import {canAccessPath} from "@/config/accessControl";
 import "./hr-reports.css";
+import InsightsAxisChart from "./InsightsAxisChart.jsx";
 
 const periods=[{value:"daily",label:"Daily reports"},{value:"weekly",label:"Weekly reports"},{value:"cutoff",label:"Payroll cutoff"},{value:"monthly",label:"Monthly reports"}];
 const tabs=[{key:"general",label:"General Employee Data",icon:Users},{key:"timekeeping",label:"Timekeeping and Leave Data",icon:Clock},{key:"medical",label:"Medical Data (CHWCP)",icon:HeartHandshake},{key:"hr-reports",label:"HR Reports and Automation",icon:BarChart3}];
@@ -33,17 +34,10 @@ const cutoffOptions=(date,today)=>[{value:"first",label:"1st – 15th"},...(date
 function ReportHeader({title,note}){return <div className="hr-report-panel-header border-b border-sibs-border"><h2 className="font-heading text-sm sm:text-base 2xl:text-lg font-bold tracking-tight text-sibs-navy">{title}</h2>{note&&<p className="mt-1 sibs-text-xs font-semibold leading-relaxed text-sibs-muted">{note}</p>}</div>;}
 const endpoint="/api/insights/hr-reports";
 
-function Chart({title,note,rows,rate=false,onSelect}){
- const visible=rows.filter(r=>r.value!=null);
- const max=Math.max(1,...visible.map(r=>r.value));
+function Chart({title,note,rows,rate=false,onSelect,xLabel="Category"}){
  return <section className={`${panel} hr-report-chart-panel`}><ReportHeader title={title} note={note}/>
-  <div className={`hr-report-chart ${!rows.length?"hr-report-chart-empty":""}`}>
-   {!rows.length?<div className="hr-report-empty">No verified report data available.</div>:rows.map((r,i)=>{
-    const content=<><div className="hr-report-bar-label sibs-text-xs"><span className="font-bold text-sibs-navy">{r.label}</span><strong>{r.value==null?(r.pending?"Verifying…":"Unavailable"):`${fmt(r.value)}${rate?"%":""}`}</strong></div>
-    {r.value!=null&&<div className="hr-report-bar-track"><div className="bg-sibs-orange" style={{width:`${Math.min(100,r.value/(rate?100:max)*100)}%`}}/></div>}
-    {r.note&&<p className="hr-report-note">{r.note}</p>}</>;
-    return onSelect&&r.accountId&&(r.clickable||r.value!=null||r.absent>0)?<button type="button" className="hr-report-bar-row hr-report-account-button" key={r.accountId} onClick={()=>onSelect(r)} aria-label={`View absent employees in ${r.label}`}>{content}<span className="hr-report-account-link">View employees ›</span></button>:<div className="hr-report-bar-row" key={`${r.label}-${i}`}>{content}</div>;
-   })}
+  <div className={`hr-report-chart ${!rows.length?"hr-report-chart-empty":""}`} tabIndex={rows.length ? 0 : undefined} aria-label={`${title} chart`}>
+   {!rows.length?<div className="hr-report-empty">No verified report data available.</div>:<InsightsAxisChart rows={rows} rate={rate} onSelect={onSelect} xLabel={xLabel}/>}
   </div>
  </section>;
 }
@@ -52,12 +46,12 @@ function Tile({label,value,note,icon,tone}){
 }
 function Checklist({period}){
  return <section className={panel}><h2>HR / WFM review checklist</h2><p className="hr-report-note">Items requiring confirmation before the report is finalized or distributed.</p>
-  <div className="hr-report-checklist">
+  <div className="hr-report-card-body" tabIndex={0} aria-label="HR / WFM checklist details"><div className="hr-report-checklist">
    <div><strong>Automated source retrieval</strong><span>Kronos attendance, returned leave records, and workforce absenteeism metrics.</span></div>
    <div><strong>Review attendance exceptions</strong><span>Missing punches, open shifts, schedule changes and adjustments.</span></div>
    <div><strong>{period==="cutoff"?"Reconcile payroll cutoff":"Validate report coverage"}</strong><span>{period==="cutoff"?"Verify final approvals, overtime, leave credits, and payroll-ready totals in the source systems.":"Confirm historical roster changes, scope differences and incomplete source records."}</span></div>
    <div><strong>Finalize and distribute</strong><span>Excel and PDF are generated on demand; automated delivery is not configured. Confirm recipients and timing with HR/WFM.</span></div>
-  </div>
+  </div></div>
  </section>;
 }
 
@@ -287,17 +281,17 @@ export default function HrReportsPage(){
         <button type="button" className="sibs-btn-secondary" disabled={locked||pendingWorkforce||aiBusy||Boolean(ai)} onClick={()=>interpret(visible.reportId)}><BrainCircuit size={14}/> {aiBusy?"Analyzing...":ai?"AI description ready":"Retry AI description"}</button>
        </div>
       </section>
-      <div className="hr-report-metrics"><MetricGrid columns={4}>
+      <div className="hr-report-metrics"><MetricGrid columns="grid-cols-1 lg:grid-cols-2">
        <Tile icon={Users} tone="navy" label="Current active roster" value={fmt(r.headcount)} note="BOD / test IDs excluded"/>
        <Tile icon={Clock} tone="green" label="Employees with recorded time-in" value={fmt(attendance.summary.loggedIn)} note={statusLabel(attendance.status)}/>
        <Tile icon={CalendarDays} tone="indigo" label="Approved leave records" value={fmt(leaves.approved)} note={statusLabel(leaves.status)}/>
        <Tile icon={BarChart3} tone="amber" label="Workforce absenteeism" value={pendingWorkforce?"Verifying…":workforce.total?.rate==null?"Unavailable":`${fmt(workforce.total.rate)}%`} note={statusLabel(workforce.status)}/>
       </MetricGrid></div>
       <div className="hr-report-grid">
-       <Chart title="Recorded time-in trend" note="Distinct employee IDs per tracker date, current roster scope. Counts across dates are not unique people." rows={attendance.trend.map(t=>({label:dateLabel(t.date),value:t.loggedIn,note:t.verified?undefined:"Source unavailable"}))}/>
-       <Chart title="Absenteeism by account" note={workforce.basis==="hris"?"HRIS verified scheduled duty days and absences; select an account to view the same evidence.":"Kronos source rates; select an account for HRIS-verified absences."} rate onSelect={openAccount} rows={workforce.accounts.map(a=>({accountId:a.accountId,label:a.label,value:a.rate,absent:a.absent,complete:a.complete,basis:workforce.basis,clickable:workforce.basis==="hris",pending:pendingWorkforce&&!a.complete,note:workforce.basis==="hris"?`${fmt(a.absent)} absent / ${fmt(a.scheduled)} scheduled${a.complete?"":" (verification incomplete)"}`:`${verifiedAccounts[a.accountId]?.status==="complete"?`HRIS verified: ${fmt(verifiedAccounts[a.accountId].verifiedDays)} absent days · `:verifiedAccounts[a.accountId]?.status==="partial"&&verifiedAccounts[a.accountId]?.verifiedDays>0?`HRIS verified so far: ${fmt(verifiedAccounts[a.accountId].verifiedDays)} absent days · `:""}Kronos: ${fmt(a.absent)} absent / ${fmt(a.scheduled)} scheduled${a.complete?"":" (partial)"}`}))}/>
-       <Chart title="Workforce trend" note="Weighted absenteeism per returned period. Incomplete account coverage is shown as unavailable, not zero." rate rows={workforce.trend.map(t=>({label:`${dateLabel(t.from)} – ${dateLabel(t.to)}`,value:t.rate,pending:pendingWorkforce&&!t.complete,note:`${fmt(t.absent)} absent / ${fmt(t.scheduled)} scheduled${t.complete?"":" (partial)"}`}))}/>
-       <section className={panel}><h2>Attendance and leave review</h2><p className="hr-report-note">Tracker values are not approved payroll amounts.</p><dl className="hr-report-review">
+       <Chart title="Recorded time-in trend" xLabel="Reporting date" note="Distinct employee IDs per tracker date, current roster scope. Counts across dates are not unique people." rows={attendance.trend.map(t=>({label:dateLabel(t.date),value:t.loggedIn,note:t.verified?undefined:"Source unavailable"}))}/>
+       <Chart title="Absenteeism by account" xLabel="Account" note={workforce.basis==="hris"?"HRIS verified scheduled duty days and absences; select an account to view the same evidence.":"Kronos source rates; select an account for HRIS-verified absences."} rate onSelect={openAccount} rows={workforce.accounts.map(a=>({accountId:a.accountId,label:a.label,value:a.rate,absent:a.absent,complete:a.complete,basis:workforce.basis,clickable:workforce.basis==="hris",pending:pendingWorkforce&&!a.complete,note:workforce.basis==="hris"?`${fmt(a.absent)} absent / ${fmt(a.scheduled)} scheduled${a.complete?"":" (verification incomplete)"}`:`${verifiedAccounts[a.accountId]?.status==="complete"?`HRIS verified: ${fmt(verifiedAccounts[a.accountId].verifiedDays)} absent days · `:verifiedAccounts[a.accountId]?.status==="partial"&&verifiedAccounts[a.accountId]?.verifiedDays>0?`HRIS verified so far: ${fmt(verifiedAccounts[a.accountId].verifiedDays)} absent days · `:""}Kronos: ${fmt(a.absent)} absent / ${fmt(a.scheduled)} scheduled${a.complete?"":" (partial)"}`}))}/>
+       <Chart title="Workforce trend" xLabel="Reporting period" note="Weighted absenteeism per returned period. Incomplete account coverage is shown as unavailable, not zero." rate rows={workforce.trend.map(t=>({label:`${dateLabel(t.from)} – ${dateLabel(t.to)}`,value:t.rate,pending:pendingWorkforce&&!t.complete,note:`${fmt(t.absent)} absent / ${fmt(t.scheduled)} scheduled${t.complete?"":" (partial)"}`}))}/>
+       <section className={panel}><h2>Attendance and leave review</h2><p className="hr-report-note">Tracker values are not approved payroll amounts.</p><div className="hr-report-card-body" tabIndex={0} aria-label="Attendance and leave review details"><dl className="hr-report-review">
         <dt>Attendance source</dt><dd>{statusLabel(attendance.status)}</dd>
         <dt>Tracker records observed</dt><dd>{fmt(attendance.summary.records)}</dd>
         <dt>Open trackers observed</dt><dd>{fmt(attendance.summary.open)}</dd>
@@ -306,16 +300,16 @@ export default function HrReportsPage(){
         <dt>Leave source</dt><dd>{statusLabel(leaves.status)}</dd>
         <dt>Missing attendance dates</dt><dd>{attendance.missing.length?attendance.missing.map(dateLabel).join(", "):"None reported"}</dd>
         <dt>Conflicting / invalid trackers excluded</dt><dd>{fmt(attendance.conflicts+attendance.invalid)}</dd>
-       </dl><p className="hr-report-note">Excel includes source tracker IDs, employee details, login/logout, recorded breaks and hours for authorized review. The PDF contains aggregate figures.</p></section>
+       </dl><p className="hr-report-note">Excel includes source tracker IDs, employee details, login/logout, recorded breaks and hours for authorized review. The PDF contains aggregate figures.</p></div></section>
        <Checklist period={period}/>
        <section className={panel}><h2>SiBS AI interpretation</h2><p className="hr-report-note">Automatically generated by SiBS AI from approved aggregate report data. Review the interpretation against the verified graphs.</p>
-        {pendingWorkforce?<SiBSDataLoader variant="compact" title="Verifying workforce data…" description="SiBS AI will analyze the report after verification."/>:aiBusy?<SiBSDataLoader variant="compact" title="SiBS AI is analyzing the report…" description="Preparing your report description."/>:ai?<p className="hr-report-ai whitespace-pre-line" aria-live="polite">{ai}</p>:<div className="flex min-h-[120px] flex-col items-center justify-center gap-2 text-center" role="status">
+        <div className="hr-report-card-body" tabIndex={0} aria-label="SiBS AI interpretation details">{pendingWorkforce?<SiBSDataLoader variant="compact" title="Verifying workforce data…" description="SiBS AI will analyze the report after verification."/>:aiBusy?<SiBSDataLoader variant="compact" title="SiBS AI is analyzing the report…" description="Preparing your report description."/>:ai?<p className="hr-report-ai whitespace-pre-line" aria-live="polite">{ai}</p>:<div className="flex min-h-[120px] flex-col items-center justify-center gap-2 text-center" role="status">
          <p className="hr-report-note">{aiError||"AI description unavailable."}</p>
          <button type="button" className="sibs-btn-secondary" disabled={locked||pendingWorkforce} onClick={()=>interpret(visible.reportId)}><BrainCircuit size={14}/> Retry description</button>
-        </div>}
+        </div>}</div>
        </section>
       </div>
-      <section className={panel}><h2>Reporting coverage and limitations</h2><ul className="hr-report-notes">{r.notes.map(n=><li key={n}>{n}</li>)}</ul><p className="hr-report-note">Generated {new Date(r.generatedAt).toLocaleString("en-PH",{timeZone:"Asia/Manila"})} PHT. Report snapshots expire after 30 minutes of inactivity (maximum two hours), or when evicted. Scoped account details share the report verification; unfiltered reports use independent account checks.</p></section>
+      <section className={panel}><h2>Reporting coverage and limitations</h2><div className="hr-report-card-body" tabIndex={0} aria-label="Reporting coverage and limitations details"><ul className="hr-report-notes">{r.notes.map(n=><li key={n}>{n}</li>)}</ul><p className="hr-report-note">Generated {new Date(r.generatedAt).toLocaleString("en-PH",{timeZone:"Asia/Manila"})} PHT. Report snapshots expire after 30 minutes of inactivity (maximum two hours), or when evicted. Scoped account details share the report verification; unfiltered reports use independent account checks.</p></div></section>
      </>}
     </div>
    </div>

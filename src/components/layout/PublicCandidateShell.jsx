@@ -1,43 +1,18 @@
 import React from "react";
 
+const SIBS_BRAND_LOGO = `${import.meta.env.BASE_URL}SiBSLogoNavy.png`;
+
 export function SiBSBrandLogo({
-  className = "h-6 sm:h-7 w-auto text-sibs-navy",
+  className = "h-auto w-[180px] max-w-full md:w-[220px]",
 }) {
   return (
-    <svg
-      viewBox="0 0 408 135"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-label="SiBS"
-    >
-      {/* S */}
-      <path
-        d="M58.9314 133.756C19.108 133.756 0.17858 115.363 0 91.6115H12.5006C13.9292 113.934 31.6086 123.934 59.2885 123.934C89.2899 123.934 103.933 114.291 103.933 96.4331C103.933 74.4678 86.0755 72.3248 58.217 69.6461C21.4296 65.896 4.82166 58.0385 4.82166 35.8946C4.82166 12.322 27.3227 0 58.3956 0C92.3258 0 112.684 15.1793 113.934 37.6804H101.076C100.183 20.3581 82.6825 9.8219 58.7528 9.8219C31.2515 9.8219 18.0366 19.108 18.0366 35.0017C18.0366 51.7882 32.323 55.3598 62.5029 58.7528C88.397 61.4315 117.327 63.2173 117.327 95.7188C117.327 119.291 96.9689 133.756 58.9314 133.756Z"
-        fill="currentColor"
-      />
-      {/* i dot & stem */}
-      <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        d="M130.912 1.78577V22.1439H142.519V1.78577H130.912Z"
-        fill="currentColor"
-      />
-      <path
-        d="M130.912 131.97V39.2875H142.519V131.97H130.912Z"
-        fill="currentColor"
-      />
-      {/* B */}
-      <path
-        d="M165.943 131.97V1.78577H238.267C263.804 1.78577 278.984 11.7862 278.984 34.1087C278.984 49.1094 270.412 61.0743 253.982 64.4673V65.5388C272.019 67.8603 282.912 79.468 282.912 96.7903C282.912 119.113 267.376 131.97 237.732 131.97H165.943ZM238.625 11.4291H177.907V60.8957H238.089C257.554 60.8957 265.769 51.7881 265.769 39.2875V32.3229C265.769 18.0365 255.59 11.4291 238.625 11.4291ZM238.625 70.1819H177.907V122.327H237.732C258.983 122.327 269.34 113.398 269.34 98.576V92.3258C269.34 78.2179 257.911 70.1819 238.625 70.1819Z"
-        fill="currentColor"
-      />
-      {/* S */}
-      <path
-        d="M349.242 133.756C309.419 133.756 290.489 115.363 290.311 91.6115H302.811C304.24 113.934 321.92 123.934 349.599 123.934C379.601 123.934 394.244 114.291 394.244 96.4331C394.244 74.4678 376.386 72.3248 348.528 69.6461C311.74 65.896 295.133 58.0385 295.133 35.8946C295.133 12.322 317.634 0 348.706 0C382.637 0 402.995 15.1793 404.245 37.6804H391.387C390.494 20.3581 372.993 9.8219 349.064 9.8219C321.562 9.8219 308.347 19.108 308.347 35.0017C308.347 51.7882 322.634 55.3598 352.814 58.7528C378.708 61.4315 407.638 63.2173 407.638 95.7188C407.638 119.291 387.28 133.756 349.242 133.756Z"
-        fill="currentColor"
-      />
-    </svg>
+    <img
+      src={SIBS_BRAND_LOGO}
+      alt="SiBS — Human Expertise. Technology Forward."
+      width={1855}
+      height={848}
+      className={`block shrink-0 object-contain ${className}`}
+    />
   );
 }
 
@@ -53,19 +28,19 @@ export function PublicWebsiteNavbar({
 
   return (
     <header className="sticky top-0 z-[500] border-b border-sibs-border bg-white text-sibs-navy">
-      <div className="mx-auto flex min-h-16 w-full max-w-[1120px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className="mx-auto grid min-h-16 w-full max-w-[1120px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2.5 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-y-0">
+        <div className="contents">
           <a
             href="https://sibscontactcenter.com"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-11 items-center rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-sibs-navy focus-visible:ring-offset-2"
+            className="col-span-2 flex min-h-11 min-w-0 max-w-full items-center justify-self-start rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-sibs-navy focus-visible:ring-offset-2 md:col-span-1"
             title="SiBS Contact Center"
           >
-            <SiBSBrandLogo className="h-6 w-auto sm:h-7 text-sibs-navy" />
+            <SiBSBrandLogo />
           </a>
 
-          <div className="min-w-0 border-l border-slate-200 pl-3">
+          <div className="min-w-0 md:border-l md:border-slate-200 md:pl-3">
             <p className="font-heading text-sm font-bold leading-none text-sibs-navy sm:text-base">
               Careers
             </p>
@@ -75,7 +50,7 @@ export function PublicWebsiteNavbar({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex min-w-0 items-center justify-self-end gap-2 lg:gap-4">
           <a
             href="https://sibscontactcenter.com/#faq"
             target="_blank"
@@ -234,27 +209,16 @@ export function PublicSectionCard({
   );
 }
 
-export function PublicWebsiteFooter() {
+export function PublicWebsiteFooter({ className = "mt-10" } = {}) {
   return (
-    <footer className="mt-10 border-t border-sibs-border bg-white py-6 text-sibs-navy font-jakarta sm:py-7">
-      <div className="mx-auto flex w-full max-w-[1120px] flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
-        <div className="flex flex-col items-center gap-1 sm:items-start">
-          <div className="flex items-center gap-2.5">
-            <SiBSBrandLogo className="h-5.5 w-auto" />
-            <span className="text-xs text-slate-400" aria-hidden="true">
-              •
-            </span>
-            <span className="text-xs font-semibold text-sibs-muted">
-              Practice. Purpose. Philosophy.
-            </span>
-          </div>
-          <p className="text-xs text-sibs-muted">
-            © {new Date().getFullYear()} SiBS Outsourcing Solutions. All rights
-            reserved.
-          </p>
-        </div>
+    <footer className={`shrink-0 border-t border-sibs-border bg-white py-3 text-sibs-navy font-jakarta sm:py-4 ${className}`}>
+      <div className="mx-auto flex w-full max-w-[1120px] flex-col items-center justify-between gap-4 px-4 sm:px-6 xl:flex-row xl:gap-6">
+        <p className="min-w-0 text-center text-xs leading-relaxed text-sibs-muted xl:flex-1 xl:text-left">
+          © {new Date().getFullYear()} SiBS Outsourcing Solutions. All rights
+          reserved.
+        </p>
 
-        <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-bold text-sibs-navy">
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs font-bold text-sibs-navy xl:shrink-0 xl:justify-end">
           <a
             href="https://sibscontactcenter.com"
             target="_blank"
@@ -310,12 +274,16 @@ export default function PublicCandidateShell({
         completionPercentage={completionPercentage}
       />
 
-      <main id="main-content" tabIndex={-1} className="flex-1">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={hero ? "flex-1" : "flex flex-1 flex-col"}
+      >
         {hero ? <PublicCandidateHero {...hero} /> : null}
         {children}
       </main>
 
-      <PublicWebsiteFooter />
+      <PublicWebsiteFooter className={hero ? "mt-10" : "mt-0"} />
     </div>
   );
 }

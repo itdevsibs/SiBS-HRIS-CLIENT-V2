@@ -293,6 +293,11 @@ export const ACCESS_RULES = [
     ],
   },
   {
+    paths: ["/recruitment/id-creation-tracker"],
+    roles: ["ta", "talent_acquisition", "hr", "hr_admin", "executive", "super_admin"],
+    adminAccess: [1, 2, 3, 6, 7],
+  },
+  {
     paths: ["/recruitment/public-assessment"],
     roles: ["ta", "hr", "hr_admin", "super_admin"],
     adminAccess: [1, 2, 3, 7],

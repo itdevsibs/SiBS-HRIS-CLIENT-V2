@@ -70,11 +70,11 @@ function EmptyTableRow() {
 function normalizeApprovalStatus(value = "") {
   const status = normalizeText(value);
 
-  if (!status) return "Approved";
+  if (!status) return "For Approval";
   if (status === "pending") return "For Approval";
   if (status === "for approval") return "For Approval";
   if (status === "for review") return "For Approval";
-  if (status === "approved") return "Approved";
+  if (["approved", "approve", "published"].includes(status)) return "Approved";
 
   if (status === "rejected" || status === "declined") {
     return "Rejected";

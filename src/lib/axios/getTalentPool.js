@@ -303,10 +303,14 @@ export async function getTalentPoolFormOptions() {
    OPEN POSITIONS
 ========================================= */
 
-export async function getTalentPoolOpenPositions() {
+export async function getTalentPoolOpenPositions({ forRequisition = false } = {}) {
   try {
     const res = await api.get("/api/talent-pool/open-positions", {
       withCredentials: true,
+      ...(forRequisition ? {
+        params: { purpose: "requisition" },
+        skipHrisCache: true,
+      } : {}),
     });
 
     return res.data;

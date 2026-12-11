@@ -8,6 +8,7 @@ import RecruitmentSettingsTabs from "../../components/recruitment/settings/Recru
 import { RECRUITMENT_TABS } from "../../components/recruitment/settings/recruitmentSettingsConstants";
 import UpdateHeadcountsPanel from "../../components/recruitment/settings/headcounts/UpdateHeadcountsPanel";
 import Header from "../../components/layout/Header";
+import PageHeaderHero from "@/components/ui/PageHeaderHero";
 import { useRecruitmentSettingsPage } from "../../hooks/recruitmentSettings/useRecruitmentSettingsPage";
 import { useRecruitmentSettings } from "../../services/context/RecruitmentSettingsContext";
 
@@ -162,9 +163,15 @@ export default function RecruitmentSettingsPage({ subpanel: propSubpanel }) {
         className="sibs-dashboard-main-wide"
       >
         <div className="mx-auto flex min-h-full w-full max-w-[1700px] flex-col gap-4 sm:gap-5">
-          {/* Header Hero displayed at top of Overview */}
+          {/* Use the standard page header for Approval Rules, matching Insights. */}
           {isOverview ? (
             <RecruitmentSettingsHero />
+          ) : activeTab === "Approval Rules" ? (
+            <PageHeaderHero
+              kicker="Settings / Recruitment"
+              title={activeMeta?.title || activeTab}
+              description={activeMeta?.description}
+            />
           ) : (
             <section className="sibs-card relative overflow-hidden rounded-2xl border border-sibs-border bg-white p-3.5 sm:p-4 2xl:p-5 font-jakarta shadow-xs">
               <span className="sibs-top-accent" aria-hidden="true" />

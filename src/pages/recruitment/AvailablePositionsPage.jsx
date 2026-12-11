@@ -170,11 +170,11 @@ function getRequestValue(request = {}, keys = [], fallback = "") {
 function normalizeApprovalStatus(value = "") {
   const status = cleanText(value).toLowerCase();
 
-  if (!status) return "Approved";
+  if (!status) return "For Approval";
   if (status === "pending") return "For Approval";
   if (status === "for review") return "For Approval";
   if (status === "for approval") return "For Approval";
-  if (status === "approved") return "Approved";
+  if (["approved", "approve", "published"].includes(status)) return "Approved";
   if (status === "rejected" || status === "declined") return "Rejected";
 
   return cleanText(value);
@@ -408,9 +408,9 @@ function mergeAvailablePositionApprovalRequests(positions = [], requests = []) {
 
       approval_request_id: approvalPosition.approval_request_id,
 
-      approvalStatus: approvalPosition.approvalStatus,
+      approvalStatus: merged[matchIndex].approvalStatus || approvalPosition.approvalStatus,
 
-      approval_status: approvalPosition.approval_status,
+      approval_status: merged[matchIndex].approval_status || approvalPosition.approval_status,
     };
   });
 

@@ -4,19 +4,18 @@ import {
   BriefcaseBusiness,
   Building2,
   CheckCircle2,
-  ChevronDown,
   FileText,
   ListChecks,
   Loader2,
   Plus,
-  Search,
   ShieldCheck,
   Trash2,
   UserRoundCheck,
 } from "lucide-react";
 
 import { useUser } from "../../../services/context/UserContext";
-import { ConfirmModal, Skeleton } from "@/components/ui";
+import { SearchInput, Skeleton } from "@/components/ui";
+import StatusModal from "@/components/modals/StatusModal";
 
 import {
   addOfferApprovalUser,
@@ -380,6 +379,12 @@ function normalizeRows(responseData) {
   return Array.isArray(rows) ? rows : [];
 }
 
+function requireMutationSuccess(result, fallback) {
+  if (result?.success !== true || result?.data?.success === false) {
+    throw new Error(result?.message || result?.data?.message || fallback);
+  }
+}
+
 function getRuleLabel(ruleKey) {
   if (ruleKey === "jobDescription") return "Job Description Approval";
   if (ruleKey === "hiringNeeds") return "Hiring Needs Approval";
@@ -448,12 +453,12 @@ function getRuleApi(ruleKey) {
 
 function RuleInnerNav({ activeRuleKey, counts, onChange }) {
   return (
-    <aside className="shrink-0 lg:w-[500px]">
-      <p className="mb-3 text-[10px] font-extrabold uppercase tracking-normal text-sibs-tertiary-5">
+    <aside className="min-w-0">
+      <p className="mb-3 sibs-text-xs font-bold uppercase tracking-wide text-sibs-muted">
         Approval Modules
       </p>
 
-      <div className="space-y-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
         {APPROVAL_RULE_TABS.map((rule) => {
           const isActive = activeRuleKey === rule.key;
           const RuleIcon = rule.icon;
@@ -463,9 +468,10 @@ function RuleInnerNav({ activeRuleKey, counts, onChange }) {
               key={rule.key}
               type="button"
               onClick={() => onChange(rule.key)}
-              className={`group flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-all duration-200 ${
+              aria-pressed={isActive}
+              className={`group flex min-w-0 w-full items-center gap-3 rounded-xl border px-3 py-3 2xl:px-4 text-left transition-colors duration-200 ${
                 isActive
-                  ? "bg-sibs-primary-1 text-white shadow-md"
+                  ? "border-sibs-navy bg-sibs-navy text-white shadow-xs"
                   : "border-sibs-border bg-white text-sibs-text-secondary hover:bg-sibs-surface hover:text-sibs-navy"
               }`}
             >
@@ -480,12 +486,12 @@ function RuleInnerNav({ activeRuleKey, counts, onChange }) {
               </span>
 
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-extrabold">
+                <span className="block break-words sibs-text-xs 2xl:text-sm font-bold">
                   {rule.title}
                 </span>
 
                 <span
-                  className={`mt-0.5 block text-xs font-semibold ${
+                  className={`mt-0.5 block sibs-text-xs font-semibold ${
                     isActive ? "text-white/75" : "text-sibs-tertiary-5"
                   }`}
                 >
@@ -507,6 +513,10 @@ function EmployeeSearchDropdown({
   selectedCandidate,
   candidates,
   loading,
+  searchError,
+  hasSearched,
+  onSearch,
+  existingIds,
   disabled = false,
   onSelect,
   placeholder,
@@ -531,52 +541,43 @@ function EmployeeSearchDropdown({
   }, []);
 
   const inputValue = open ? search : selectedCandidate?.label || search;
+  const submitSearch = () => {
+    if (disabled || loading || cleanText(search).length < 2) return;
+    setOpen(true);
+    onSearch();
+  };
 
   return (
     <div ref={dropdownRef} className="relative min-w-0 flex-1">
-      <div
-        className={`flex h-10 items-center gap-3 rounded-[10px] border bg-white px-3 transition ${
-          open
-            ? "border-sibs-primary-1 ring-4 ring-sibs-primary-1/10"
-            : "border-sibs-border hover:border-sibs-navy/30"
-        } ${disabled ? "opacity-60" : ""}`}
-      >
-        <Search size={18} className="shrink-0 text-sibs-primary-1" />
+      <SearchInput
+        label="Add Approval User"
+        hideLabel
+        value={inputValue}
+        disabled={disabled}
+        placeholder={placeholder}
+        ariaLabel="Search approval employees"
+        onFocus={() => {
+          if (!disabled && hasSearched && !selectedCandidate) setOpen(true);
+        }}
+        onChange={(value) => {
+          setSearch(value);
+          setOpen(false);
+        }}
+        onSearch={submitSearch}
+        searchDisabled={cleanText(search).length < 2}
+        searching={loading}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setOpen(false);
+        }}
+        aria-expanded={open && !disabled}
+        aria-busy={loading}
+      />
 
-        <input
-          value={inputValue}
-          disabled={disabled}
-          onFocus={() => {
-            if (!disabled) {
-              setOpen(true);
-            }
-          }}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setOpen(true);
-          }}
-          placeholder={placeholder}
-          className="h-full min-w-0 flex-1 border-0 bg-transparent text-xs font-semibold text-sibs-primary-1 outline-none placeholder:text-sibs-tertiary-5 disabled:cursor-not-allowed"
-        />
 
-        {loading ? (
-          <Loader2
-            size={18}
-            className="shrink-0 animate-spin text-sibs-primary-1"
-          />
-        ) : (
-          <ChevronDown
-            size={18}
-            className={`shrink-0 text-sibs-primary-1 transition ${
-              open ? "rotate-180" : ""
-            }`}
-          />
-        )}
-      </div>
 
       <div
-        className={`sibs-animated-dropdown absolute left-0 right-0 top-[calc(100%+8px)] z-[80] ${
-          open && !disabled ? "open" : "closed"
+        className={`sibs-animated-dropdown relative z-[80] lg:absolute lg:left-0 lg:right-0 lg:top-[calc(100%+8px)] ${
+          open && !disabled ? "open max-lg:mt-2" : "closed max-lg:hidden"
         }`}
       >
         <div className="sibs-animated-dropdown-inner">
@@ -586,33 +587,38 @@ function EmployeeSearchDropdown({
                 <div className="px-4 py-3 text-xs font-bold text-sibs-navy">
                   Searching employees...
                 </div>
+              ) : searchError ? (
+                <div role="alert" className="px-4 py-3 text-xs font-semibold text-red-700">
+                  {searchError}
+                </div>
               ) : candidates.length > 0 ? (
                 candidates.map((candidate) => (
                   <button
+                    disabled={existingIds.has(candidate.sibsId)}
                     key={`${candidate.sibsId}-${candidate.employeeName}`}
                     type="button"
                     onClick={() => {
                       onSelect(candidate);
                       setOpen(false);
                     }}
-                    className="group block w-full px-4 py-3 text-left transition hover:bg-sibs-cream-light hover:text-sibs-orange"
+                    className="group block w-full px-4 py-3 text-left transition hover:bg-sibs-cream-light hover:text-sibs-orange disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <span className="block text-xs font-extrabold text-sibs-navy transition-colors group-hover:text-sibs-orange">
                       {candidate.label}
                     </span>
 
-                    <span className="mt-0.5 block text-xs font-semibold text-sibs-muted transition-colors group-hover:text-sibs-orange/80">
-                      Add as approval user
+                    <span className="mt-0.5 block sibs-text-xs font-semibold text-sibs-muted transition-colors group-hover:text-sibs-orange/80">
+                      {existingIds.has(candidate.sibsId) ? "Already an approver for this module" : "Add as approval user"}
                     </span>
                   </button>
                 ))
-              ) : cleanText(search).length >= 2 ? (
+              ) : hasSearched ? (
                 <div className="px-4 py-3 text-xs font-bold text-sibs-muted">
                   No matching employee found.
                 </div>
               ) : (
                 <div className="px-4 py-3 text-xs font-semibold text-sibs-muted">
-                  Type at least 2 characters to search.
+                  Enter at least 2 characters, then press Enter or tap Apply Search.
                 </div>
               )}
             </div>
@@ -625,17 +631,17 @@ function EmployeeSearchDropdown({
 
 function ApprovalUserRow({ user, description, removing, onRemove }) {
   return (
-    <div className="flex items-center gap-4 rounded-xl border border-sibs-border bg-white px-4 py-3">
+    <div className="flex min-w-0 items-center gap-3 rounded-xl border border-sibs-border bg-white px-3 py-3 2xl:px-4">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sibs-primary-1 text-sm font-extrabold text-white">
         {String(user.employeeName || user.label || "?").trim().charAt(0)}
       </div>
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-extrabold text-sibs-primary-1">
+        <p className="break-words sibs-text-xs 2xl:text-sm font-bold text-sibs-navy">
           {user.label}
         </p>
 
-        <p className="mt-0.5 truncate text-[11px] font-semibold text-sibs-primary-1/80">
+        <p className="mt-0.5 break-words sibs-text-xs font-semibold text-sibs-muted">
           {description}
         </p>
       </div>
@@ -667,9 +673,12 @@ function ApprovalRulePanel({
   selectedCandidate,
   loading,
   searching,
+  searchError,
   adding,
   removingId,
   onSearchChange,
+  onSearchSubmit,
+  hasSearched,
   onSelectCandidate,
   onAddUser,
   onRemoveUser,
@@ -677,40 +686,44 @@ function ApprovalRulePanel({
   const isDisabled = !rule.isConnected;
 
   return (
-    <section className="min-w-0 flex-1 rounded-2xl border border-sibs-border bg-sibs-surface p-5">
-      <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+    <section className="min-w-0 rounded-xl border border-sibs-border bg-sibs-surface p-4 2xl:p-5">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[10px] font-extrabold uppercase tracking-normal text-sibs-orange">
             Active Module Rules
           </p>
 
-          <h2 className="mt-1 text-lg font-extrabold text-sibs-primary-1">
+          <h2 className="mt-1 font-heading text-sm sm:text-base 2xl:text-lg font-bold tracking-tight text-sibs-navy">
             {rule.title}
           </h2>
 
-          <p className="mt-2 max-w-4xl text-xs font-semibold leading-5 text-sibs-primary-1/80">
+          <p className="mt-1 sibs-text-xs 2xl:text-sm font-semibold leading-relaxed text-sibs-muted">
             {rule.description}
           </p>
         </div>
 
-        <span className="inline-flex w-fit items-center gap-2 rounded-full border border-blue-100 bg-white px-3 py-1 text-xs font-extrabold text-sibs-primary-1">
+        <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-sibs-border bg-white px-3 py-1 sibs-text-xs font-bold whitespace-nowrap text-sibs-navy">
           <CheckCircle2 size={14} />
           {users.length} Active Approver{users.length === 1 ? "" : "s"}
         </span>
       </div>
 
-      <div className="rounded-xl border border-sibs-border bg-white p-3">
-        <label className="mb-2 block text-xs font-extrabold text-sibs-navy">
+      <div className="rounded-xl border border-sibs-border bg-white p-3 sm:p-4">
+        <label className="mb-1 block sibs-text-xs font-bold text-sibs-navy">
           Add Approval User
         </label>
 
-        <div className="flex flex-col gap-3 lg:flex-row">
+        <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start">
           <EmployeeSearchDropdown
             search={search}
             setSearch={onSearchChange}
             selectedCandidate={selectedCandidate}
             candidates={candidates}
             loading={searching}
+            searchError={searchError}
+            hasSearched={hasSearched}
+            onSearch={onSearchSubmit}
+            existingIds={new Set(users.map(person => person.sibsId))}
             disabled={isDisabled}
             onSelect={onSelectCandidate}
             placeholder="Search SIBS ID or employee name..."
@@ -719,8 +732,8 @@ function ApprovalRulePanel({
           <button
             type="button"
             onClick={onAddUser}
-            disabled={adding || !selectedCandidate || isDisabled}
-            className="sibs-btn-primary h-10 gap-2 px-4 cursor-pointer"
+            disabled={adding || loading || !selectedCandidate || isDisabled}
+            className="sibs-btn-primary h-8.5 sm:h-9 2xl:h-10 shrink-0 gap-2 px-4 cursor-pointer"
           >
             {adding ? (
               <Loader2 size={17} className="animate-spin" />
@@ -731,13 +744,13 @@ function ApprovalRulePanel({
           </button>
         </div>
 
-        <p className="mt-2 text-[11px] font-semibold text-sibs-primary-1">
+        <p className="mt-2 sibs-text-xs font-semibold text-sibs-muted">
           Adding or removing a user automatically saves this approval rule to
           the database.
         </p>
       </div>
 
-      <div className="mt-5 space-y-3">
+      <div className="mt-4 space-y-2.5">
         {loading ? (
           <div className="space-y-3" data-testid="approval-users-skeleton">
             {Array.from({ length: 3 }).map((_, index) => (
@@ -805,6 +818,7 @@ export default function ApprovalRulesSettings() {
     hiringNeeds: "",
     availablePositions: "",
     departments: "",
+    accounts: "",
   });
 
   const [candidatesByRule, setCandidatesByRule] = useState({
@@ -834,6 +848,30 @@ export default function ApprovalRulesSettings() {
     accounts: false,
   });
 
+  const [searchErrorsByRule, setSearchErrorsByRule] = useState({});
+  const [searchedByRule, setSearchedByRule] = useState({});
+  const requestVersions = useRef({});
+  const mutationInProgress = useRef(false);
+
+  function resetSearchResult(ruleKey) {
+    requestVersions.current[ruleKey] = (requestVersions.current[ruleKey] || 0) + 1;
+    setCandidatesByRule(previous => ({ ...previous, [ruleKey]: [] }));
+    setSearchErrorsByRule(previous => ({ ...previous, [ruleKey]: "" }));
+    setSearchingByRule(previous => ({ ...previous, [ruleKey]: false }));
+    setSearchedByRule(previous => ({ ...previous, [ruleKey]: false }));
+  }
+
+  function submitEmployeeSearch(ruleKey, keyword) {
+    const cleanKeyword = cleanText(keyword);
+    if (cleanKeyword.length < 2) return;
+    resetSearchResult(ruleKey);
+    const version = requestVersions.current[ruleKey];
+    setSelectedByRule(previous => ({ ...previous, [ruleKey]: null }));
+    setSearchingByRule(previous => ({ ...previous, [ruleKey]: true }));
+    setSearchedByRule(previous => ({ ...previous, [ruleKey]: true }));
+    void searchEmployees(ruleKey, cleanKeyword, () => requestVersions.current[ruleKey] === version);
+  }
+
   const [addingByRule, setAddingByRule] = useState({
     offers: false,
     jobDescription: false,
@@ -858,8 +896,6 @@ export default function ApprovalRulesSettings() {
       APPROVAL_RULE_TABS[0]
     );
   }, [activeRuleKey]);
-
-  const activeSearch = searchByRule[activeRule.key] || "";
 
   const counts = useMemo(() => {
     return {
@@ -888,7 +924,7 @@ export default function ApprovalRulesSettings() {
     }));
   }
 
-  async function loadUsers(ruleKey) {
+  async function loadUsers(ruleKey, { reportError = true } = {}) {
     setLoadingByRule((previous) => ({
       ...previous,
       [ruleKey]: true,
@@ -897,6 +933,11 @@ export default function ApprovalRulesSettings() {
     try {
       const apiMethods = getRuleApi(ruleKey);
       const result = await apiMethods.getUsers();
+      const rawRows = result?.data?.users || result?.data?.rows ||
+        result?.data || result?.users || result?.rows || result;
+      if (result?.success === false || result?.data?.success === false || !Array.isArray(rawRows)) {
+        throw new Error("The approval user list could not be verified.");
+      }
 
       const rows = deduplicatePeopleBySibsId(
         normalizeRows(result)
@@ -908,14 +949,18 @@ export default function ApprovalRulesSettings() {
         ...previous,
         [ruleKey]: rows,
       }));
+      return rows;
     } catch (error) {
       console.error(`LOAD ${ruleKey} APPROVAL USERS ERROR:`, error);
 
-      openStatusModal(
-        "error",
-        "Load Failed",
-        error?.message || `Failed to load ${getRuleLabel(ruleKey)} users.`,
-      );
+      if (reportError && !mutationInProgress.current) {
+        openStatusModal(
+          "error",
+          "Load Failed",
+          error?.message || `Failed to load ${getRuleLabel(ruleKey)} users.`,
+        );
+      }
+      return null;
     } finally {
       setLoadingByRule((previous) => ({
         ...previous,
@@ -924,25 +969,16 @@ export default function ApprovalRulesSettings() {
     }
   }
 
-  async function searchEmployees(ruleKey, keyword) {
+  async function searchEmployees(ruleKey, keyword, isCurrent) {
     const cleanKeyword = cleanText(keyword);
-
-    if (cleanKeyword.length < 2) {
-      setCandidatesByRule((previous) => ({
-        ...previous,
-        [ruleKey]: [],
-      }));
-      return;
-    }
-
-    setSearchingByRule((previous) => ({
-      ...previous,
-      [ruleKey]: true,
-    }));
+    if (!isCurrent() || cleanKeyword.length < 2) return;
 
     try {
       const apiMethods = getRuleApi(ruleKey);
       const result = await apiMethods.searchEmployees(cleanKeyword);
+      if (result?.success === false || result?.data?.success === false) {
+        throw new Error("Employee search request failed.");
+      }
 
       const candidates = deduplicatePeopleBySibsId(
         normalizeRows(result)
@@ -950,26 +986,34 @@ export default function ApprovalRulesSettings() {
           .filter(Boolean),
       );
 
+      if (!isCurrent()) return;
       setCandidatesByRule((previous) => ({
         ...previous,
         [ruleKey]: candidates,
       }));
     } catch (error) {
+      if (!isCurrent()) return;
       console.error(`SEARCH ${ruleKey} APPROVAL USERS ERROR:`, error);
-
       setCandidatesByRule((previous) => ({
         ...previous,
         [ruleKey]: [],
       }));
-    } finally {
-      setSearchingByRule((previous) => ({
+      setSearchErrorsByRule((previous) => ({
         ...previous,
-        [ruleKey]: false,
+        [ruleKey]: "Employee search is temporarily unavailable. Please try again.",
       }));
+    } finally {
+      if (isCurrent()) {
+        setSearchingByRule((previous) => ({
+          ...previous,
+          [ruleKey]: false,
+        }));
+      }
     }
   }
 
   async function handleAddUser() {
+    if (mutationInProgress.current || loadingByRule[activeRule.key]) return;
     const selected = selectedByRule[activeRule.key];
 
     if (!selected) {
@@ -994,15 +1038,17 @@ export default function ApprovalRulesSettings() {
       return;
     }
 
+    mutationInProgress.current = true;
     setAddingByRule((previous) => ({
       ...previous,
       [activeRule.key]: true,
     }));
+    openStatusModal("loading", "Adding Approval User", "Saving the approval rule and verifying the updated list.");
 
     try {
       const apiMethods = getRuleApi(activeRule.key);
 
-      await apiMethods.addUser({
+      const result = await apiMethods.addUser({
         sibsId: selected.sibsId,
         sibs_id: selected.sibsId,
         displayName: selected.displayName || selected.label,
@@ -1018,7 +1064,9 @@ export default function ApprovalRulesSettings() {
         createdBy: getUserDisplayName(user),
         created_by: getUserDisplayName(user),
       });
+      requireMutationSuccess(result, "The server did not confirm that the approval user was added.");
 
+      resetSearchResult(activeRule.key);
       setSearchByRule((previous) => ({
         ...previous,
         [activeRule.key]: "",
@@ -1034,13 +1082,20 @@ export default function ApprovalRulesSettings() {
         [activeRule.key]: [],
       }));
 
-      await loadUsers(activeRule.key);
-
-      openStatusModal(
-        "success",
-        "Approval User Added",
-        `${selected.employeeName} was added to ${activeRule.title}.`,
-      );
+      const rows = await loadUsers(activeRule.key, { reportError: false });
+      if (!rows?.some((item) => String(item.sibsId) === String(selected.sibsId))) {
+        openStatusModal(
+          "warning",
+          "Approval Update Not Verified",
+          "The server reported that the user was added, but the updated list could not be verified. Reopen Approval Rules to check the saved record before trying again.",
+        );
+      } else {
+        openStatusModal(
+          "success",
+          "Approval User Added",
+          `${selected.employeeName} was successfully added to ${activeRule.title}.`,
+        );
+      }
     } catch (error) {
       console.error(`ADD ${activeRule.key} APPROVAL USER ERROR:`, error);
 
@@ -1050,6 +1105,7 @@ export default function ApprovalRulesSettings() {
         error?.message || "Failed to add approval user.",
       );
     } finally {
+      mutationInProgress.current = false;
       setAddingByRule((previous) => ({
         ...previous,
         [activeRule.key]: false,
@@ -1058,27 +1114,32 @@ export default function ApprovalRulesSettings() {
   }
 
   async function handleRemoveUser(targetUser) {
-    if (!targetUser) return;
+    if (!targetUser || mutationInProgress.current || loadingByRule[activeRule.key]) return;
 
+    mutationInProgress.current = true;
     setRemovingId(targetUser.id);
+    openStatusModal("loading", "Removing Approval User", "Saving the approval rule and verifying the updated list.");
 
     try {
       const apiMethods = getRuleApi(activeRule.key);
 
-      await apiMethods.removeUser(targetUser.sibsId);
+      const result = await apiMethods.removeUser(targetUser.sibsId);
+      requireMutationSuccess(result, "The server did not confirm that the approval user was removed.");
 
-      setUsersByRule((previous) => ({
-        ...previous,
-        [activeRule.key]: previous[activeRule.key].filter(
-          (item) => String(item.sibsId) !== String(targetUser.sibsId),
-        ),
-      }));
-
-      openStatusModal(
-        "success",
-        "Approval User Removed",
-        `${targetUser.employeeName} was removed from ${activeRule.title}.`,
-      );
+      const rows = await loadUsers(activeRule.key, { reportError: false });
+      if (!rows || rows.some((item) => String(item.sibsId) === String(targetUser.sibsId))) {
+        openStatusModal(
+          "warning",
+          "Approval Update Not Verified",
+          "The server reported that the user was removed, but the updated list could not be verified. Reopen Approval Rules to check the saved record before trying again.",
+        );
+      } else {
+        openStatusModal(
+          "success",
+          "Approval User Removed",
+          `${targetUser.employeeName} was successfully removed from ${activeRule.title}.`,
+        );
+      }
     } catch (error) {
       console.error(`REMOVE ${activeRule.key} APPROVAL USER ERROR:`, error);
 
@@ -1088,6 +1149,7 @@ export default function ApprovalRulesSettings() {
         error?.message || "Failed to remove approval user.",
       );
     } finally {
+      mutationInProgress.current = false;
       setRemovingId("");
     }
   }
@@ -1102,15 +1164,12 @@ export default function ApprovalRulesSettings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      searchEmployees(activeRule.key, activeSearch);
-    }, 250);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [activeRule.key, activeSearch]);
+  // Invalidate in-flight work on unmount (including Strict Mode cleanup).
+  useEffect(() => () => {
+    for (const key of Object.keys(requestVersions.current)) {
+      requestVersions.current[key] += 1;
+    }
+  }, []);
 
   return (
     <div>
@@ -1129,7 +1188,7 @@ export default function ApprovalRulesSettings() {
         </div>
       </div>
 
-      <div className="flex flex-col gap-5 lg:flex-row">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)] 2xl:gap-5">
         <RuleInnerNav
           activeRuleKey={activeRuleKey}
           counts={counts}
@@ -1137,16 +1196,21 @@ export default function ApprovalRulesSettings() {
         />
 
         <ApprovalRulePanel
+          key={activeRule.key}
           rule={activeRule}
           users={usersByRule[activeRule.key]}
           candidates={candidatesByRule[activeRule.key]}
-          search={searchByRule[activeRule.key]}
+          search={searchByRule[activeRule.key] || ""}
+          hasSearched={Boolean(searchedByRule[activeRule.key])}
+          onSearchSubmit={() => submitEmployeeSearch(activeRule.key, searchByRule[activeRule.key])}
           selectedCandidate={selectedByRule[activeRule.key]}
           loading={loadingByRule[activeRule.key]}
           searching={searchingByRule[activeRule.key]}
+          searchError={searchErrorsByRule[activeRule.key]}
           adding={addingByRule[activeRule.key]}
           removingId={removingId}
           onSearchChange={(nextSearch) => {
+            resetSearchResult(activeRule.key);
             setSearchByRule((previous) => ({
               ...previous,
               [activeRule.key]: nextSearch,
@@ -1158,6 +1222,7 @@ export default function ApprovalRulesSettings() {
             }));
           }}
           onSelectCandidate={(candidate) => {
+            resetSearchResult(activeRule.key);
             setSelectedByRule((previous) => ({
               ...previous,
               [activeRule.key]: candidate,
@@ -1173,14 +1238,19 @@ export default function ApprovalRulesSettings() {
         />
       </div>
 
-      <ConfirmModal
+      <StatusModal
         open={Boolean(statusModal.open)}
-        variant={statusModal.type === "error" ? "danger" : "primary"}
+        type={statusModal.type}
+        subtitle={`SiBS HRIS · ${
+          statusModal.type === "success" ? "Success" :
+          statusModal.type === "error" ? "Failed" :
+          statusModal.type === "warning" ? "Verification required" : "Processing"
+        }`}
         title={statusModal.title}
-        description={statusModal.message}
-        confirmLabel="OK"
-        onConfirm={closeStatusModal}
+        message={statusModal.message}
         onClose={closeStatusModal}
+        initialFocus="dialog"
+        closeOnEscape={statusModal.type !== "loading"}
       />
     </div>
   );

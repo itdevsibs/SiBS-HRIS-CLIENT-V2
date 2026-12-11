@@ -39,6 +39,7 @@ export default function LeavesPage() {
   const mainScrollRef = useRef(null);
   const initializedRef = useRef(false);
   const leavesRequestRef = useRef(0);
+  const leavesAbortRef = useRef(null);
   const [filtersReady, setFiltersReady] = useState(false);
   const [loadError, setLoadError] = useState("");
 
@@ -53,6 +54,7 @@ export default function LeavesPage() {
   ).trim();
 
   const [statusFilter, setStatusFilter] = useState("All");
+  const [dateBasis, setDateBasis] = useState("filed");
   const [allDatesView, setAllDatesView] = useState(false);
   const [maxDateRangeDays, setMaxDateRangeDays] = useState(undefined);
   const [departmentFilter, setDepartmentFilter] = useState("All");
@@ -148,6 +150,7 @@ export default function LeavesPage() {
     dateFromValue = dateFrom,
     dateToValue = dateTo,
     shouldScrollTop = false,
+    forceRefresh = false,
   } = {}) {
     if (shouldScrollTop) {
       scrollPageToTop("auto");
@@ -155,6 +158,9 @@ export default function LeavesPage() {
 
     const requestId = leavesRequestRef.current + 1;
     leavesRequestRef.current = requestId;
+    leavesAbortRef.current?.abort();
+    const controller = new AbortController();
+    leavesAbortRef.current = controller;
 
     setLoading(true);
     setLoadError("");
@@ -169,17 +175,20 @@ export default function LeavesPage() {
         account: showAccountFilter ? accountValue : "All",
         dateFrom: dateFromValue,
         dateTo: dateToValue,
+        dateBasis,
         includeDepartments: showDepartmentFilter,
         includeAccounts: showAccountFilter,
         // The page always supplies its explicit date bounds. Never silently
         // reintroduce a seven-day range when a user clears either date.
         useDefaultDateRange: false,
+        forceRefresh,
+        signal: controller.signal,
       });
 
       // Ignore stale responses from an older search/filter request.
       // This prevents a previous unfiltered request from overwriting the
       // latest filtered search results when requests finish out of order.
-      if (leavesRequestRef.current !== requestId) return;
+      if (controller.signal.aborted || leavesRequestRef.current !== requestId) return;
 
       if (res?.success && Array.isArray(res.data)) {
         setLeaves(res.data);
@@ -231,13 +240,13 @@ export default function LeavesPage() {
         setLoadError(res?.message || "Unable to load leave records. Please try again.");
       }
     } catch (err) {
-      if (leavesRequestRef.current !== requestId) return;
+      if (controller.signal.aborted || leavesRequestRef.current !== requestId) return;
 
       console.error("FETCH LEAVES ERROR:", err);
 
       setLoadError(err?.message || "Unable to load leave records. Please try again.");
     } finally {
-      if (leavesRequestRef.current === requestId) {
+      if (!controller.signal.aborted && leavesRequestRef.current === requestId) {
         setLoading(false);
 
         if (shouldScrollTop) {
@@ -258,6 +267,9 @@ export default function LeavesPage() {
 
     const fromNotification = Boolean(notificationState?.allDates);
     setAllDatesView(fromNotification);
+    // The existing six-week dashboard count is based on requested leave
+    // dates. Keep its drilldown consistent; ordinary navigation uses filing.
+    setDateBasis(notificationState?.source === "super-admin-pending-leaves" ? "leave" : "filed");
     const superAdminRange = notificationState?.source === "super-admin-pending-leaves"
       ? notificationState.leaveDateRange : null;
     setMaxDateRangeDays(superAdminRange ? SUPER_ADMIN_LEAVES_RANGE_DAYS : undefined);
@@ -299,7 +311,7 @@ export default function LeavesPage() {
   ]);
 
   useEffect(() => {
-    if (!filtersReady) return;
+    if (!filtersReady || !authenticatedSibsId) return;
 
     fetchLeaves({
       pageValue: page,
@@ -311,8 +323,13 @@ export default function LeavesPage() {
       dateToValue: dateTo,
       shouldScrollTop: false,
     });
+    return () => {
+      leavesRequestRef.current += 1;
+      leavesAbortRef.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    authenticatedSibsId,
     page,
     search,
     statusFilter,
@@ -320,6 +337,7 @@ export default function LeavesPage() {
     accountFilter,
     dateFrom,
     dateTo,
+    dateBasis,
     filtersReady,
   ]);
 
@@ -345,6 +363,11 @@ export default function LeavesPage() {
 
   function handleStatusChange(nextStatus) {
     setStatusFilter(nextStatus || "All");
+    setPage(1);
+  }
+
+  function handleDateBasisChange(value) {
+    setDateBasis(value === "leave" ? "leave" : "filed");
     setPage(1);
   }
 
@@ -459,7 +482,7 @@ export default function LeavesPage() {
     setBalanceRefreshKey((value) => value + 1);
     setIsManualRefreshing(true);
     await fetchLeaves({
-      pageValue: 1,
+      pageValue: page,
       searchValue: search,
       statusValue: statusFilter,
       departmentValue: departmentFilter,
@@ -467,6 +490,7 @@ export default function LeavesPage() {
       dateFromValue: dateFrom,
       dateToValue: dateTo,
       shouldScrollTop: false,
+      forceRefresh: true,
     });
     setIsManualRefreshing(false);
   }
@@ -558,6 +582,8 @@ export default function LeavesPage() {
               allDatesView={allDatesView}
               maxDateRangeDays={maxDateRangeDays}
               onDateFilterChange={handleDateFilterChange}
+              dateBasis={dateBasis}
+              onDateBasisChange={handleDateBasisChange}
             />
           </section>
         </div>
