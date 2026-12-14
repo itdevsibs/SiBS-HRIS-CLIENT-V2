@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Header from "@/components/layout/Header";
+import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import { NHOContext, NHOProvider } from "@/components/recruitment/nho/NHOContext";
 import NHORoleHeader from "@/components/recruitment/nho/NHORoleHeader";
 import NHOTADashboard from "@/components/recruitment/nho/ta/NHOTADashboard";
@@ -261,15 +262,17 @@ export default function NewHireOrientationPage() {
         <div className="mx-auto w-full max-w-[1700px] space-y-3.5 sm:space-y-4 2xl:space-y-5 font-jakarta text-sibs-navy">
           {preview ? <>
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 flex flex-wrap items-center justify-between gap-2"><span><strong>Original workflow preview</strong> — sample records only. Changes are simulated and do not affect live candidates.</span><button className="sibs-btn-secondary px-3 py-2" type="button" onClick={() => setPreview(false)}>Return to live NHO</button></div>
-            <React.Suspense fallback={<p>Loading workflow preview…</p>}><NHOProvider initialRole={role}><OriginalNHO onSwitchModule={switchModule} /></NHOProvider></React.Suspense>
+            <React.Suspense fallback={<SiBSDataLoader title="Loading workflow preview…" />}><NHOProvider initialRole={role}><OriginalNHO onSwitchModule={switchModule} /></NHOProvider></React.Suspense>
           </> : <NHOContext.Provider value={liveValue}>
-            <NHORoleHeader subTab={activeTab} onSubTabChange={(tab) => setTabs((prev) => ({ ...prev, [role]: tab }))} sectionHeader={{ badge: { TA: "Recruitment Operations", Applicant: "Applicant Portal", IT: "IT Operations", WFM: "Workforce Planning", HR: "HR Operations" }[role], title, description: description || "Existing NHO workflow · live integration pending." }} onOpenStandalonePortal={() => switchModule("Employee Public Portal")} onRefresh={() => void refreshRef.current?.()} refreshing={loading} />
+            <div className="sibs-page-header-in">
+              <NHORoleHeader subTab={activeTab} onSubTabChange={(tab) => setTabs((prev) => ({ ...prev, [role]: tab }))} sectionHeader={{ badge: { TA: "Recruitment Operations", Applicant: "Applicant Portal", IT: "IT Operations", WFM: "Workforce Planning", HR: "HR Operations" }[role], title, description: description || "Existing NHO workflow · live integration pending." }} onOpenStandalonePortal={() => switchModule("Employee Public Portal")} onRefresh={() => void refreshRef.current?.()} refreshing={loading} />
+            </div>
             {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error} <button type="button" className="underline font-bold" onClick={() => void refreshRef.current?.()}>Retry</button></div>}
             {linkMessage && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{linkMessage}</p>}
-            {loading && rows === null && <p role="status" className="text-xs text-sibs-muted">Loading live For NHO candidates…</p>}
+            {loading && rows === null && <SiBSDataLoader variant="inline" title="Loading live For NHO candidates…" />}
             {rows !== null && !error && <div className="rounded-xl border border-sibs-border bg-white px-4 py-2 text-xs text-sibs-muted">Live For NHO candidate records · Attendance, physical clearance, orientation, agreements, IT and HR approvals are not connected to a verified persistent source. Uploaded documents are not automatically cleared. <button type="button" className="font-bold text-sibs-orange underline" onClick={openPreview}>Original workflow preview</button></div>}
-            {role === "TA" && activeTab === "dashboard" && <NHOTADashboard onOpenDetails={openApplicant} onOpenAttendanceModal={() => {}} onOpenEndorsement={() => {}} />}
-            {role === "TA" && activeTab === "attendance" && <NHOAttendanceView onOpenDetails={openApplicant} onOpenAttendanceModal={() => {}} />}
+            {role === "TA" && activeTab === "dashboard" && <NHOTADashboard onOpenDetails={openApplicant} />}
+            {role === "TA" && activeTab === "attendance" && <NHOAttendanceView onOpenDetails={openApplicant} />}
             {((role === "TA" && activeTab === "handoffs") || (role === "HR" && activeTab === "handoffs")) && <NHOHandoffsView onOpenApplicantDetails={openApplicant} />}
             {role !== "TA" && !(role === "HR" && activeTab === "handoffs") && <section className="rounded-2xl border border-sibs-border bg-white p-5 shadow-xs space-y-2"><h2 className="sibs-card-title">{title}</h2><p className="sibs-card-subtitle">This portal's live workflow is not connected yet. No sample information is associated with actual candidates.</p><button type="button" className="sibs-btn-secondary px-3 py-2" disabled={!rows || Boolean(error)} onClick={openPreview}>Open original workflow preview</button></section>}
           </NHOContext.Provider>}

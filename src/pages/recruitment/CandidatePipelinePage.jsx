@@ -28,7 +28,7 @@ const DropOffModal = React.lazy(() => import("../../components/modals/candidateP
 const CandidateOfferDetailsModal = React.lazy(() => import("../../components/modals/candidatePipeline/CandidateOfferDetailsModal"));
 const CandidatePipelineModal = React.lazy(() => import("../../components/modals/candidatePipeline/CandidatePipelineModal"));
 import PipelineCardsBoard from "../../components/recruitment/candidatePipeline/PipelineCardBoard";
-import InterviewCalendar from "../../components/recruitment/candidatePipeline/InterviewCalendar";
+const InterviewCalendar = React.lazy(() => import("../../components/recruitment/candidatePipeline/InterviewCalendar"));
 import useCombinedDropOffCandidates from "../../hooks/useCombinedDropOffCandidates";
 import {
   filterDropOffCandidates,
@@ -389,7 +389,7 @@ export default function CandidatePipelinePage() {
   const {
     candidates: combinedDropOffCandidates,
     isLoading: _dropOffListLoading,
-    loadError: _dropOffListError,
+    loadError: dropOffListError,
     refresh: refreshDropOffCandidates,
   } = useCombinedDropOffCandidates();
 
@@ -889,6 +889,21 @@ export default function CandidatePipelinePage() {
 
           {pageView === "pipeline" && (
             <div className="space-y-5">
+              {dropOffListError && normalizeText(activeStage) === "drop-off" && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 flex items-center justify-between gap-2"
+                >
+                  <span>Unable to load archived drop-off candidates: {String(dropOffListError)}</span>
+                  <button
+                    type="button"
+                    onClick={() => void refreshDropOffCandidates?.()}
+                    className="underline font-bold shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
               <PipelineCardsBoard
                 candidates={
                   boardSubView === "list"
@@ -912,10 +927,12 @@ export default function CandidatePipelinePage() {
           )}
 
           {pageView === "calendar" && (
-            <InterviewCalendar
-              candidates={safeFilteredCandidates}
-              onViewCandidate={(candidate) => setSelectedCandidate(candidate)}
-            />
+            <React.Suspense fallback={<MetricGridSkeleton />}>
+              <InterviewCalendar
+                candidates={safeFilteredCandidates}
+                onViewCandidate={(candidate) => setSelectedCandidate(candidate)}
+              />
+            </React.Suspense>
           )}
         </div>
       </main>

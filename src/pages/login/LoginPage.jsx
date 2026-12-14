@@ -1,8 +1,10 @@
-import { useLayoutEffect, useState } from "react";
+import { Suspense, lazy, useLayoutEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, Eye, EyeOff } from "lucide-react";
 import { GradientWave } from "@/components/ui/gradient-wave";
-import LoginChristmas from "../../components/ui/LoginChristmas";
+import { isSidebarSnowfallSeason } from "../../components/layout/sidebarSnowfallSeason";
+
+const LoginChristmas = lazy(() => import("../../components/ui/LoginChristmas"));
 import { useUser } from "../../services/context/UserContext";
 import { getLogin } from "../../lib/axios/getLogin";
 import { getDefaultDashboardPath } from "../../config/accessControl";
@@ -154,7 +156,11 @@ export default function LoginPage() {
   return (
     <main className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden bg-sibs-auth-bg p-4 font-jakarta sm:p-6">
       <GradientWave />
-      <LoginChristmas />
+      {isSidebarSnowfallSeason() ? (
+        <Suspense fallback={null}>
+          <LoginChristmas />
+        </Suspense>
+      ) : null}
 
       <section aria-label="SiBS HRIS sign in" className="relative z-10 w-full max-w-md rounded-2xl border border-white/20 bg-sibs-navy p-5 shadow-2xl sm:p-8">
         <div className="mb-6 text-center">

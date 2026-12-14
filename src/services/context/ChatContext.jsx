@@ -847,7 +847,7 @@ export function ChatProvider({ children }) {
   ]);
 
   const loadConversationMessages = useCallback(
-    async (conversationId) => {
+    async (conversationId, { silent = false } = {}) => {
       const epoch = selectionEpochRef.current;
       if (!isCurrentSelection(epoch, conversationId)) return [];
 
@@ -858,7 +858,9 @@ export function ChatProvider({ children }) {
       const isCurrent = () => latestReadRef.current === request &&
         isCurrentSelection(epoch, conversationId);
       const previousMessages = new Map(messagesRef.current.map((message) => [Number(message.id), message]));
-      setMessagesLoading(true);
+      if (!silent) {
+        setMessagesLoading(true);
+      }
 
       try {
         const nextMessages = await getChatMessages(conversationId, {
@@ -943,20 +945,26 @@ export function ChatProvider({ children }) {
     async (conversationId) => {
       if (!sessionRef.current) return;
       const id = Number(conversationId || 0) || null;
+      const isSameLoadedConversation =
+        Boolean(id) &&
+        Number(activeConversationIdRef.current) === id &&
+        messagesRef.current.length > 0;
       invalidateSelection();
       reloadOnOpenRef.current = false;
       if (id) revokedConversationIdsRef.current.delete(id);
       activeConversationIdRef.current = id;
       timelineSyncRef.current = { conversationId: 0, version: "", at: 0 };
       setActiveConversationId(id);
-      messagesRef.current = [];
-      setMessages([]);
-      setHasMoreMessages(false);
-      setLoadingOlderMessages(false);
-      setMessagesLoading(false);
+      if (!isSameLoadedConversation) {
+        messagesRef.current = [];
+        setMessages([]);
+        setHasMoreMessages(false);
+        setLoadingOlderMessages(false);
+        setMessagesLoading(false);
+      }
       setError("");
 
-      if (id) await loadConversationMessages(id);
+      if (id) await loadConversationMessages(id, { silent: isSameLoadedConversation });
     },
     [invalidateSelection, loadConversationMessages],
   );
@@ -1933,17 +1941,42 @@ export function ChatProvider({ children }) {
     window.addEventListener("pagehide", handlePageHide);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
-    // Socket.IO is still the primary realtime transport. The lightweight
-    // 2-second safety sync guarantees that a dropped/missed socket event never
-    // forces the user to refresh the browser to see a new chat or unread count.
+    // Socket.IO is the primary realtime transport. When connected, poll only
+    // every 30s as a safety net (and pause when the tab is hidden); when
+    // disconnected, back off gradually (2s -> 4s -> 8s -> 16s -> 30s) until
+    // the socket reconnects.
+    let lastFallbackSyncAt = Date.now();
+    let disconnectedBackoffMs = 2000;
     const fallbackInterval = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      const now = Date.now();
+      if (chatSocket.connected) {
+        disconnectedBackoffMs = 2000;
+        if (now - lastFallbackSyncAt < 30000) return;
+      } else {
+        if (now - lastFallbackSyncAt < disconnectedBackoffMs) return;
+        disconnectedBackoffMs = Math.min(30000, disconnectedBackoffMs * 2);
+      }
+      lastFallbackSyncAt = now;
       void syncChatWithoutRefresh();
     }, 2000);
 
     // Typing status is also persisted briefly in the shared HRIS database.
-    // The 1.2-second fallback catches cross-instance typing activity while
-    // limiting database/network pressure; local Socket.IO stays immediate.
+    // While Socket.IO is connected, poll every 4s as a cross-instance safety
+    // net; when disconnected, fall back to 1.2s polling.
+    let lastTypingSyncAt = 0;
     const typingFallbackInterval = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      const now = Date.now();
+      const minTypingIntervalMs = chatSocket.connected ? 4000 : 1200;
+      if (now - lastTypingSyncAt < minTypingIntervalMs) {
+        return;
+      }
+      lastTypingSyncAt = now;
       void syncTypingWithoutRefresh();
     }, 1200);
 

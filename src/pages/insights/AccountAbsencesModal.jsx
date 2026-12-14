@@ -1,17 +1,15 @@
 import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import {useEffect,useRef,useState} from "react";
 import {CalendarDays,RefreshCw} from "lucide-react";
-import {ModalShell,SearchInput} from "@/components/ui";
+import {ModalShell,SearchInput,TablePagination} from "@/components/ui";
 import api from "@/lib/axios/api-template";
 import {accountAbsenceParams,accountAbsenceReconciliation} from "./hrReportAccountScope";
 import {isRecoverableReportSnapshot} from "./hrReportSnapshotRecovery";
+import { formatPhtDate, formatTimeLabel } from "./insightsFormatters.js";
 
-const dayLabel=value=>new Date(`${value}T00:00:00Z`).toLocaleDateString("en-PH",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
-const timeLabel=value=>{
- const m=String(value??"").match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
- return m?`${+m[1]%12||12}:${m[2]}${m[3]?`:${m[3]}`:""} ${+m[1]>=12?"PM":"AM"}`:"—";
-};
-const cell="px-3 py-2.5 sibs-text-xs align-top";
+const dayLabel = (value) => formatPhtDate(value, { month: "short" });
+const timeLabel = formatTimeLabel;
+const cell="px-3 py-2.5 sibs-text-sm align-top";
 export default function AccountAbsencesModal({reportId,reportQuery,account,window,onClose,onVerified,onRecover}){
  const [data,setData]=useState(null),[error,setError]=useState(""),[reload,setReload]=useState(0),[search,setSearch]=useState(""),[page,setPage]=useState(1);
  const recoveryAttempt=useRef(null);
@@ -73,7 +71,7 @@ export default function AccountAbsencesModal({reportId,reportQuery,account,windo
    <div className="grid grid-cols-3 gap-2">
     {[[data?.status==="partial"||data?.status==="loading"?"Verified absent days (so far)":"HRIS verified absent days",verifiedCount??"—"],["Employees identified",verifiedCount==null?"—":data.rows.length],[sameEvidence?"Verified scheduled duty days":"Kronos source absent days",sameEvidence?(data?.status==="complete"||data?.scheduledDays>0?data.scheduledDays:"—"):account.absent??"—"]].map(([label,value])=><div key={label} className="rounded-xl border border-sibs-border bg-sibs-surface p-3"><p className="sibs-text-xs text-sibs-muted">{label}</p><strong className="font-heading text-xl text-sibs-navy">{value}</strong></div>)}
    </div>
-   <p className="sibs-text-xs text-sibs-muted">{sameEvidence?"This account uses the same verified employee-day evidence as the report. Applicable holidays, approved leave, rest days and flexible-hours employees are excluded from the scheduled duty denominator.":"HRIS verified absent days use the selected roster, schedules, attendance, approved leave, holidays and flexible-hours exclusions. The Kronos source total uses its own account-level rules and is shown separately."}</p>
+   <p className="sibs-text-sm leading-relaxed text-sibs-muted">{sameEvidence?"This account uses the same verified employee-day evidence as the report. Applicable holidays, approved leave, rest days and flexible-hours employees are excluded from the scheduled duty denominator.":"HRIS verified absent days use the selected roster, schedules, attendance, approved leave, holidays and flexible-hours exclusions. The Kronos source total uses its own account-level rules and is shown separately."}</p>
    <div className="flex items-end gap-2">
     <SearchInput label="Find employee" ariaLabel="Find employee" value={search} onChange={v=>{setSearch(v);setPage(1);}} onClear={()=>{setSearch("");setPage(1);}} placeholder="Search name, SIBS ID or department…" className="min-w-0 flex-1"/>
     <button type="button" className="sibs-btn-secondary" disabled={checking} onClick={()=>{onVerified?.({status:"loading"});setPage(1);setReload(n=>n+1);}}><RefreshCw size={15}/> {sameEvidence?"Refresh view":"Refresh"}</button>
@@ -98,7 +96,15 @@ export default function AccountAbsencesModal({reportId,reportQuery,account,windo
     <p className="mt-1 sibs-text-xs text-sibs-muted">No recorded punch or approved leave was found for these scheduled dates. They are not confirmed absences and are excluded from the verified absent-day total.</p>
     <div className="mt-2 max-h-40 overflow-y-auto divide-y divide-sibs-border">{adjustmentRows.map(row=><div key={row.sibsId} className="flex flex-wrap items-start justify-between gap-2 py-2 sibs-text-xs"><div><strong className="text-sibs-navy">{row.name}</strong><span className="ml-2 text-sibs-muted">{row.sibsId}</span><p className="mt-1 text-sibs-muted">{row.dates.map(dayLabel).join(", ")}</p></div><span className="font-semibold text-sibs-muted">{row.status==="pending"?"Checking adjustments":"Unverified"}</span></div>)}</div>
    </section>}
-   <div className="flex items-center justify-between gap-2 sibs-text-xs text-sibs-muted"><span>{rows.length?`${(current-1)*8+1}–${Math.min(current*8,rows.length)} of ${rows.length}`:checking||data?.status==="partial"||data?.status==="unavailable"||error?"—":"0"} employees</span><div className="flex items-center gap-2"><button type="button" className="sibs-btn-secondary" disabled={current<=1} onClick={()=>setPage(current-1)}>Previous</button><span>{current} / {pages}</span><button type="button" className="sibs-btn-secondary" disabled={current>=pages} onClick={()=>setPage(current+1)}>Next</button></div></div>
+   <TablePagination
+    currentPage={current}
+    totalPages={pages}
+    totalRecords={rows.length}
+    limit={8}
+    loadedCount={rows.slice((current-1)*8,current*8).length}
+    recordLabel="employees"
+    onPageChange={setPage}
+   />
   </div>
  </ModalShell>;
 }
