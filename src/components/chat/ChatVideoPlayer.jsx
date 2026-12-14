@@ -267,7 +267,7 @@ export default function ChatVideoPlayer({ attachment }) {
           ref={videoRef}
           src={videoUrl}
           playsInline
-          preload="auto"
+          preload="metadata"
           className={
             isFullscreen
               ? "h-screen w-screen max-h-none max-w-none bg-black object-contain"
@@ -295,7 +295,7 @@ export default function ChatVideoPlayer({ attachment }) {
             type="button"
             onClick={() => void togglePlayback()}
             aria-label={currentTime > 0 ? "Resume video" : "Play video"}
-            className="absolute left-1/2 top-1/2 inline-flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/65 text-white shadow-lg backdrop-blur-sm transition hover:scale-105 hover:bg-black/75"
+            className="absolute left-1/2 top-1/2 inline-flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/75 text-white shadow-lg transition hover:scale-105 hover:bg-black/85"
           >
             <Play size={22} className="ml-0.5" fill="currentColor" />
           </button>

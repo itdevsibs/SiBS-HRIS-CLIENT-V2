@@ -74,6 +74,50 @@ export async function getChatHelpdeskSupportScope({ signal } = {}) {
   };
 }
 
+const HELPDESK_REQUEST_ACCESS_TTL_MS = 60_000;
+let helpdeskRequestAccessCache = null;
+let helpdeskRequestAccessInFlight = null;
+
+/**
+ * Fetch both requestable helpdesk categories and site options in one call,
+ * sharing in-flight requests and caching briefly per session.
+ */
+export async function getChatHelpdeskRequestAccess({ signal } = {}) {
+  if (
+    helpdeskRequestAccessCache &&
+    Date.now() - helpdeskRequestAccessCache.fetchedAt < HELPDESK_REQUEST_ACCESS_TTL_MS
+  ) {
+    return helpdeskRequestAccessCache.data;
+  }
+
+  if (!helpdeskRequestAccessInFlight) {
+    helpdeskRequestAccessInFlight = api
+      .get("/chat/helpdesk/support-access", { signal })
+      .then((response) => {
+        const categories = response.data?.data?.requestableCategories;
+        if (!Array.isArray(categories)) {
+          throw new Error("Helpdesk request permissions are unavailable. Update the HRIS Server.");
+        }
+        const options = response.data?.data?.requestSiteOptions;
+        const data = {
+          requestableCategories: categories.filter(
+            (category) => category === "IT" || category === "TA_HR",
+          ),
+          requestSiteOptions: Array.isArray(options)
+            ? options.filter((site) => site === "Davao" || site === "Tagum")
+            : [],
+        };
+        helpdeskRequestAccessCache = { fetchedAt: Date.now(), data };
+        return data;
+      })
+      .finally(() => {
+        helpdeskRequestAccessInFlight = null;
+      });
+  }
+
+  return helpdeskRequestAccessInFlight;
+}
+
 /**
  * Requester-only options: an IT team member may ask TA/HR for help, and a
  * TA/HR member may ask IT. Determined by the HRIS department roster; never
@@ -81,19 +125,14 @@ export async function getChatHelpdeskSupportScope({ signal } = {}) {
  * Fail closed if the API does not yet supply this scope.
  */
 export async function getChatHelpdeskRequestableCategories({ signal } = {}) {
-  const response = await api.get("/chat/helpdesk/support-access", { signal });
-  const categories = response.data?.data?.requestableCategories;
-  if (!Array.isArray(categories)) {
-    throw new Error("Helpdesk request permissions are unavailable. Update the HRIS Server.");
-  }
-  return categories.filter((category) => category === "IT" || category === "TA_HR");
+  const { requestableCategories } = await getChatHelpdeskRequestAccess({ signal });
+  return requestableCategories;
 }
 
 /** Additional location-choice metadata; the Server is the source of truth. */
 export async function getChatHelpdeskRequestSiteOptions({ signal } = {}) {
-  const response = await api.get("/chat/helpdesk/support-access", { signal });
-  const options = response.data?.data?.requestSiteOptions;
-  return Array.isArray(options) ? options.filter((site) => site === "Davao" || site === "Tagum") : [];
+  const { requestSiteOptions } = await getChatHelpdeskRequestAccess({ signal });
+  return requestSiteOptions;
 }
 
 // Preserve the existing categories-only API for other chat consumers.

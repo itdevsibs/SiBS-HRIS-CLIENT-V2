@@ -2,6 +2,8 @@
 import { preferredNameStyle } from "@/lib/utils/employees/preferredNameColor.js";
 import { createSystemDateTimeFormatter } from "@/lib/axios/dateFormatter";
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -66,8 +68,7 @@ import {
   getChatAttachmentPreview,
   getChatParticipants,
   getChatHelpdeskDuty,
-  getChatHelpdeskRequestableCategories,
-  getChatHelpdeskRequestSiteOptions,
+  getChatHelpdeskRequestAccess,
   getHelpdeskTicketDetails,
   updateHelpdeskTicketStatus,
   getChatThemeImageBlob,
@@ -76,14 +77,24 @@ import {
   getTrendingChatGifs,
   searchChatGifs,
 } from "@/lib/axios/gifSearch";
-import ChatDocumentPreviewModal from "@/components/chat/ChatDocumentPreviewModal";
-import ChatHeicThumbnail from "@/components/chat/ChatHeicThumbnail";
+const ChatDocumentPreviewModal = lazy(() =>
+  import("@/components/chat/ChatDocumentPreviewModal"),
+);
+const ChatHeicThumbnail = lazy(() =>
+  import("@/components/chat/ChatHeicThumbnail"),
+);
 import { hasChatHeicSignature, isChatHeicImage } from "@/lib/utils/chat/chatHeicPreview";
 import { decodeChatCsvBytes } from "@/lib/utils/chat/chatCsvPreview";
-import ChatVideoPlayer from "@/components/chat/ChatVideoPlayer";
-import ChatAudioPlayer from "@/components/chat/ChatAudioPlayer";
+const ChatVideoPlayer = lazy(() =>
+  import("@/components/chat/ChatVideoPlayer"),
+);
+const ChatAudioPlayer = lazy(() =>
+  import("@/components/chat/ChatAudioPlayer"),
+);
 import ChatTypingIndicator from "@/components/chat/ChatTypingIndicator";
-import ChatThemeModal from "@/components/chat/ChatThemeModal";
+const ChatThemeModal = lazy(() =>
+  import("@/components/chat/ChatThemeModal"),
+);
 import {
   Accordion,
   AccordionContent,
@@ -153,6 +164,31 @@ const chatFullTooltipDateTimeFormatter = createSystemDateTimeFormatter("en-PH", 
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_ATTACHMENTS_PER_MESSAGE = 5;
+const WALLPAPER_LUMINANCE_CACHE_MAX = 50;
+const wallpaperLuminanceCache = new Map();
+const EMPTY_TYPING_IDS = [];
+
+function getExpandedChatLayoutElements() {
+  if (typeof document === "undefined") {
+    return { pageHeaderCard: null, pageContentBounds: null, contentBounds: null, headerBounds: null };
+  }
+  const pageHeaderCard = document.querySelector("main .sibs-page-header-in");
+  const pageContentBounds =
+    pageHeaderCard?.closest("main .mx-auto[class*='max-w-']") ||
+    document.querySelector("main .mx-auto[class*='max-w-']");
+  const contentBounds =
+    pageContentBounds ||
+    pageHeaderCard ||
+    document.querySelector(".sibs-dashboard-header-inner") ||
+    document.querySelector(".app-header-inner") ||
+    document.querySelector("main");
+  const headerBounds =
+    pageHeaderCard ||
+    document.querySelector(".sibs-dashboard-header") ||
+    document.querySelector(".sibs-dashboard-header-skeleton") ||
+    document.querySelector(".app-header");
+  return { pageHeaderCard, pageContentBounds, contentBounds, headerBounds };
+}
 
 function getFileExtension(value) {
   const name = String(value ?? "").trim().toLowerCase();
@@ -1093,7 +1129,7 @@ function ChatAvatar({
   );
 }
 
-function ChatFolderList({
+const ChatFolderList = memo(function ChatFolderList({
   folders,
   expandedFolders,
   onFoldersChange,
@@ -1194,7 +1230,7 @@ function ChatFolderList({
       })}
     </Accordion>
   );
-}
+});
 
 function EmptyChatState({
   onNewPrivateChat,
@@ -2091,6 +2127,262 @@ const MemoizedChatMessageRows = memo(
     previous.unsendingMessageId === next.unsendingMessageId,
 );
 
+const MemoizedConversationRow = memo(function MemoizedConversationRow({
+  conversation,
+  selected,
+  online = false,
+  nested = false,
+  showCategoryBadge = false,
+  currentSibsId,
+  typingIds = EMPTY_TYPING_IDS,
+  chatClockMs,
+  actionMenuOpen,
+  actionBusy,
+  onSelect,
+  onToggleActionMenu,
+  onSetNickname,
+  onHideConversation,
+  onDeleteConversation,
+}) {
+  const otherMember = conversation.otherMember;
+  const isHelpdeskThread = Boolean(conversation.isHelpdesk);
+  const helpdeskLabel = isHelpdeskThread
+    ? getHelpdeskCategoryLabel(conversation.helpdeskCategory) : "";
+
+  const conversationMembers = Array.isArray(conversation?.members)
+    ? conversation.members
+    : [];
+
+  const conversationTypingNames = typingIds
+    .map((sibsId) =>
+      conversationMembers.find(
+        (member) =>
+          cleanText(member?.sibsId) === cleanText(sibsId),
+      ),
+    )
+    .filter(Boolean)
+    .filter(
+      (member) =>
+        cleanText(member?.sibsId) !== cleanText(currentSibsId),
+    )
+    .map((member) => getChatMemberDisplayName(member))
+    .filter(Boolean);
+
+  const conversationTypingLabel =
+    conversationTypingNames.length === 1
+      ? `${conversationTypingNames[0]} is typing...`
+      : conversationTypingNames.length === 2
+        ? `${conversationTypingNames[0]} and ${conversationTypingNames[1]} are typing...`
+        : conversationTypingNames.length > 2
+          ? `${conversationTypingNames[0]}, ${conversationTypingNames[1]}, and ${
+              conversationTypingNames.length - 2
+            } other${
+              conversationTypingNames.length - 2 === 1 ? "" : "s"
+            } are typing...`
+          : "";
+
+  const preview =
+    conversationTypingLabel ||
+    conversation.lastMessageText ||
+    (conversation.lastMessageType?.includes("DOCUMENT")
+      ? "Sent a document"
+      : conversation.lastMessageType?.includes("VIDEO")
+      ? "Sent a video"
+      : conversation.lastMessageType?.includes("MEDIA")
+        ? "Sent media"
+        : conversation.lastMessageType?.includes("IMAGE")
+          ? "Sent an image"
+          : conversation.lastMessageType === "GIF"
+            ? "GIF"
+            : "No messages yet");
+
+  const categoryBadge = showCategoryBadge ? getConversationCategoryBadge(conversation) : null;
+  const fullDateStr = formatConversationFullDate(conversation.lastMessageAt || conversation.updatedAt);
+
+  return (
+    <div
+      role="listitem"
+      className={`group relative mb-1 flex items-center rounded-xl border-l-[3px] transition ${
+        nested ? "ml-2 w-[calc(100%-0.5rem)]" : "w-full"
+      } ${
+        selected
+          ? "border-l-sibs-orange bg-sibs-cream-subtle border-y border-r border-sibs-border/60"
+          : "border-l-transparent hover:bg-sibs-surface"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => onSelect(conversation.id)}
+        aria-selected={selected}
+        className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
+      >
+        {isHelpdeskThread ? (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sibs-cream-light text-sibs-orange">
+            {cleanText(conversation.helpdeskCategory).toUpperCase() === "IT"
+              ? <MonitorCog size={18} /> : <HeartHandshake size={18} />}
+          </span>
+        ) : (
+          <ChatAvatar
+            employee={conversation.isGroup ? null : otherMember}
+            initials={conversation.initials}
+            online={online}
+            group={conversation.isGroup}
+            size="md"
+          />
+        )}
+        <span className="min-w-0 flex-1">
+          {isHelpdeskThread ? (
+            <>
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 truncate">
+                  <span className="truncate text-[10px] font-extrabold text-sibs-orange">
+                    My {helpdeskLabel} request
+                  </span>
+                  {categoryBadge ? (
+                    <span className={`inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.2 text-[9px] font-bold ${categoryBadge.color}`}>
+                      {categoryBadge.label}
+                    </span>
+                  ) : null}
+                </span>
+                <time
+                  dateTime={new Date(conversation.lastMessageAt || conversation.updatedAt || chatClockMs).toISOString()}
+                  title={fullDateStr}
+                  className="shrink-0 text-[9px] font-medium text-sibs-faint"
+                >
+                  {formatConversationTime(conversation.lastMessageAt || conversation.updatedAt, chatClockMs)}
+                </time>
+              </span>
+              <span className="mt-0.5 block truncate text-xs font-extrabold text-sibs-navy">
+                {getHelpdeskCaseLabel(conversation)}
+              </span>
+              <span className="mt-0.5 flex min-w-0 items-center gap-2">
+                <span className={`min-w-0 flex-1 truncate text-[10px] ${conversationTypingLabel ? "font-bold text-sibs-orange" : "text-sibs-muted"}`}>
+                  {preview}
+                </span>
+                {conversation.unreadCount > 0 ? (
+                  <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-sibs-orange px-1.5 py-0.5 text-[9px] font-black text-white">
+                    {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
+                  </span>
+                ) : null}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 truncate">
+                  <span className="truncate text-sm font-bold text-sibs-navy"
+                    style={!conversation.isGroup ? preferredNameStyle(otherMember, getChatMemberDisplayName(otherMember)) : undefined}>
+                    {!conversation.isGroup
+                      ? cleanText(
+                          otherMember?.chatNickname ||
+                            otherMember?.chat_nickname,
+                        ) ||
+                        (preferredNameStyle(otherMember, getChatMemberDisplayName(otherMember)) ? getChatMemberDisplayName(otherMember) : "") ||
+                        cleanText(otherMember?.displayName) ||
+                        conversation.title
+                      : conversation.title}
+                  </span>
+                  {categoryBadge ? (
+                    <span className={`inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.2 text-[9px] font-bold ${categoryBadge.color}`}>
+                      {categoryBadge.label}
+                    </span>
+                  ) : null}
+                </span>
+                <time
+                  dateTime={new Date(conversation.lastMessageAt || conversation.updatedAt || chatClockMs).toISOString()}
+                  title={fullDateStr}
+                  className="shrink-0 text-[11px] font-medium text-sibs-faint"
+                >
+                  {formatConversationTime(conversation.lastMessageAt || conversation.updatedAt, chatClockMs)}
+                </time>
+              </span>
+              <span className="mt-0.5 flex items-center gap-2">
+                <span
+                  className={`min-w-0 flex-1 truncate text-xs ${
+                    conversationTypingLabel
+                      ? "font-extrabold text-sibs-orange"
+                      : conversation.unreadCount
+                        ? "font-extrabold text-sibs-navy"
+                        : "font-normal text-sibs-muted"
+                  }`}
+                >
+                  {preview}
+                </span>
+                {conversation.unreadCount > 0 ? (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-sibs-orange px-1.5 py-0.5 text-[9px] font-black text-white">
+                    {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
+                  </span>
+                ) : null}
+              </span>
+            </>
+          )}
+        </span>
+      </button>
+
+      {!conversation.isGroup ? (
+        <div
+          data-chat-conversation-actions
+          className="relative mr-1.5 shrink-0"
+        >
+          <button
+            type="button"
+            aria-label={`Conversation options for ${conversation.title}`}
+            aria-haspopup="menu"
+            aria-expanded={actionMenuOpen}
+            disabled={actionBusy}
+            onClick={() => onToggleActionMenu(conversation.id)}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sibs-faint transition hover:bg-white hover:text-sibs-navy disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {actionBusy ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <MoreHorizontal size={16} />
+            )}
+          </button>
+
+          {actionMenuOpen ? (
+            <div
+              role="menu"
+              className="absolute right-0 top-8 z-40 w-44 overflow-hidden rounded-xl border border-sibs-border bg-white p-1.5 shadow-[0_12px_32px_rgba(4,44,81,0.18)]"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                disabled={actionBusy}
+                onClick={() => onSetNickname(conversation)}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[10px] font-extrabold text-sibs-navy transition hover:bg-sibs-surface disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Pencil size={14} />
+                Set nickname
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={actionBusy}
+                onClick={() => void onHideConversation(conversation)}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[10px] font-extrabold text-sibs-navy transition hover:bg-sibs-surface disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <EyeOff size={14} />
+                Hide conversation
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={actionBusy}
+                onClick={() => onDeleteConversation(conversation)}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[10px] font-extrabold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                Delete conversation
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
 export default function SiBSChat({
   enabled = true,
   isOpen: controlledOpen,
@@ -2102,15 +2394,52 @@ export default function SiBSChat({
   const chat = useChat();
   const refreshChatConversations = chat?.refreshConversations;
   const selectChatConversation = chat?.selectConversation;
+  const initialSibsId = getUserSibsId(user);
+  const initialSavedChatState = useMemo(
+    () => (initialSibsId ? loadSavedChatState(initialSibsId) : null),
+    // Read once on mount for lazy useState initialization; subsequent employee
+    // switches are handled by the restore useEffect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const [internalOpen, setInternalOpen] = useState(false);
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : internalOpen;
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
-  const [activeCategoryTab, setActiveCategoryTab] = useState("all");
+  const [isExpanded, setIsExpanded] = useState(() =>
+    typeof initialSavedChatState?.isExpanded === "boolean"
+      ? initialSavedChatState.isExpanded
+      : false,
+  );
+  const [isMinimized, setIsMinimized] = useState(() =>
+    typeof initialSavedChatState?.isMinimized === "boolean"
+      ? initialSavedChatState.isMinimized
+      : false,
+  );
+  const [activeCategoryTab, setActiveCategoryTab] = useState(
+    () => initialSavedChatState?.activeCategoryTab || "all",
+  );
   const [helpdeskSubfilter, setHelpdeskSubfilter] = useState("all");
-  const [inboxViewMode, setInboxViewMode] = useState("list");
+  const [inboxViewMode, setInboxViewMode] = useState(
+    () => initialSavedChatState?.inboxViewMode || "list",
+  );
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== "undefined"
+      ? Boolean(window.matchMedia?.("(max-width: 639px)")?.matches)
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
+    const mediaQuery = window.matchMedia("(max-width: 639px)");
+    const handleViewportChange = (event) => setIsMobileViewport(Boolean(event.matches));
+    setIsMobileViewport(Boolean(mediaQuery.matches));
+    if (typeof mediaQuery.addEventListener === "function") {
+      mediaQuery.addEventListener("change", handleViewportChange);
+      return () => mediaQuery.removeEventListener("change", handleViewportChange);
+    }
+    mediaQuery.addListener?.(handleViewportChange);
+    return () => mediaQuery.removeListener?.(handleViewportChange);
+  }, []);
   const minimizedDockRef = useRef(null);
   const previousActiveConversationIdRef = useRef(null);
   const isInitialStateRestoredRef = useRef("");
@@ -2211,6 +2540,7 @@ export default function SiBSChat({
   const messageEndRef = useRef(null);
   const isInitialConversationLoadRef = useRef(true);
   const isNearBottomRef = useRef(true);
+  const lastObservedScrollHeightRef = useRef(0);
   const prevLoadingOlderRef = useRef(false);
   const olderMessagesScrollHeightRef = useRef(0);
   const olderMessagesScrollTopRef = useRef(0);
@@ -2245,26 +2575,34 @@ export default function SiBSChat({
   const currentSibsId = getUserSibsId(user);
   const [requestableHelpdeskCategories, setRequestableHelpdeskCategories] = useState(null);
   const [helpdeskRequestScopeError, setHelpdeskRequestScopeError] = useState("");
+  const helpdeskAccessSibsIdRef = useRef("");
 
   useEffect(() => {
-    if (!open || !currentSibsId) {
+    if (!currentSibsId) {
+      helpdeskAccessSibsIdRef.current = "";
       setRequestableHelpdeskCategories(null);
       setHelpdeskSiteOptions([]);
       setHelpdeskSitePrompt("");
       setHelpdeskRequestScopeError("");
       return undefined;
     }
+    if (helpdeskAccessSibsIdRef.current !== currentSibsId) {
+      helpdeskAccessSibsIdRef.current = currentSibsId;
+      setRequestableHelpdeskCategories(null);
+      setHelpdeskSiteOptions([]);
+      setHelpdeskSitePrompt("");
+      setHelpdeskRequestScopeError("");
+    }
+    if (!open) {
+      return undefined;
+    }
     const controller = new AbortController();
-    setRequestableHelpdeskCategories(null);
     setHelpdeskRequestScopeError("");
-    void Promise.all([
-      getChatHelpdeskRequestableCategories({ signal: controller.signal }),
-      getChatHelpdeskRequestSiteOptions({ signal: controller.signal }),
-    ])
-      .then(([categories, sites]) => {
+    void getChatHelpdeskRequestAccess({ signal: controller.signal })
+      .then(({ requestableCategories, requestSiteOptions }) => {
         if (controller.signal.aborted) return;
-        setRequestableHelpdeskCategories(categories);
-        setHelpdeskSiteOptions(sites);
+        setRequestableHelpdeskCategories(requestableCategories);
+        setHelpdeskSiteOptions(requestSiteOptions);
       })
       .catch((error) => {
         if (controller.signal.aborted || error?.name === "AbortError" || error?.code === "ERR_CANCELED") return;
@@ -2333,20 +2671,33 @@ export default function SiBSChat({
       return;
     }
 
+    const timestamp = conversationTheme.updatedAt
+      ? new Date(conversationTheme.updatedAt).getTime()
+      : "";
+    const separator = conversationTheme.imageUrl.includes("?") ? "&" : "?";
+    const cacheBustedPath =
+      timestamp && !conversationTheme.imageUrl.includes("t=") && !conversationTheme.imageUrl.includes("v=")
+        ? `${conversationTheme.imageUrl}${separator}t=${timestamp}`
+        : conversationTheme.imageUrl;
+
+    if (wallpaperLuminanceCache.has(cacheBustedPath)) {
+      setImageLuminanceIsDark(wallpaperLuminanceCache.get(cacheBustedPath));
+      return undefined;
+    }
+
     let isMounted = true;
     let objectUrl = null;
 
+    function cacheLuminanceResult(isDark) {
+      if (wallpaperLuminanceCache.size >= WALLPAPER_LUMINANCE_CACHE_MAX) {
+        const oldestKey = wallpaperLuminanceCache.keys().next().value;
+        if (oldestKey !== undefined) wallpaperLuminanceCache.delete(oldestKey);
+      }
+      wallpaperLuminanceCache.set(cacheBustedPath, isDark);
+    }
+
     async function analyzeWallpaperLuminance() {
       try {
-        const timestamp = conversationTheme.updatedAt
-          ? new Date(conversationTheme.updatedAt).getTime()
-          : "";
-        const separator = conversationTheme.imageUrl.includes("?") ? "&" : "?";
-        const cacheBustedPath =
-          timestamp && !conversationTheme.imageUrl.includes("t=") && !conversationTheme.imageUrl.includes("v=")
-            ? `${conversationTheme.imageUrl}${separator}t=${timestamp}`
-            : conversationTheme.imageUrl;
-
         const blob = await getChatThemeImageBlob(cacheBustedPath);
         if (!isMounted || !blob) return;
 
@@ -2363,7 +2714,9 @@ export default function SiBSChat({
             if (!ctx) return;
             ctx.drawImage(img, 0, 0, 32, 32);
             const data = ctx.getImageData(0, 0, 32, 32).data;
-            setImageLuminanceIsDark(calculatePixelLuminanceIsDark(data));
+            const isDark = calculatePixelLuminanceIsDark(data);
+            cacheLuminanceResult(isDark);
+            setImageLuminanceIsDark(isDark);
           } catch {
             setImageLuminanceIsDark(false);
           } finally {
@@ -2402,59 +2755,43 @@ export default function SiBSChat({
   );
 
   const updateExpandedBounds = useCallback(() => {
-    const pageHeaderCard = document.querySelector("main .sibs-page-header-in");
-    const pageContentBounds =
-      pageHeaderCard?.closest("main .mx-auto[class*='max-w-']") ||
-      document.querySelector("main .mx-auto[class*='max-w-']");
-    const contentBounds =
-      pageContentBounds ||
-      pageHeaderCard ||
-      document.querySelector(".sibs-dashboard-header-inner") ||
-      document.querySelector(".app-header-inner") ||
-      document.querySelector("main");
-    const headerBounds =
-      pageHeaderCard ||
-      document.querySelector(".sibs-dashboard-header") ||
-      document.querySelector(".sibs-dashboard-header-skeleton") ||
-      document.querySelector(".app-header");
+    const { pageHeaderCard, pageContentBounds, contentBounds, headerBounds } =
+      getExpandedChatLayoutElements();
     const contentRect = contentBounds?.getBoundingClientRect();
     const headerRect = headerBounds?.getBoundingClientRect();
     const workspace = contentRect
       ? { left: contentRect.left, width: contentRect.width }
       : { left: 0, width: window.innerWidth };
 
-    setExpandedBounds(
-      getExpandedChatBounds({
-        workspace,
-        top: pageContentBounds
-          ? contentRect?.top ?? headerRect?.top ?? 0
-          : pageHeaderCard
-          ? headerRect?.top ?? 0
-          : headerRect?.bottom ?? 0,
-        viewportHeight: window.innerHeight,
-        gutter: contentRect ? 0 : 16,
-      }),
-    );
+    const nextBounds = getExpandedChatBounds({
+      workspace,
+      top: pageContentBounds
+        ? contentRect?.top ?? headerRect?.top ?? 0
+        : pageHeaderCard
+        ? headerRect?.top ?? 0
+        : headerRect?.bottom ?? 0,
+      viewportHeight: window.innerHeight,
+      gutter: contentRect ? 0 : 16,
+    });
+
+    setExpandedBounds((previous) => {
+      if (
+        previous &&
+        previous.left === nextBounds.left &&
+        previous.top === nextBounds.top &&
+        previous.width === nextBounds.width &&
+        previous.height === nextBounds.height
+      ) {
+        return previous;
+      }
+      return nextBounds;
+    });
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isExpanded || !open) return undefined;
 
-    const pageHeaderCard = document.querySelector("main .sibs-page-header-in");
-    const pageContentBounds =
-      pageHeaderCard?.closest("main .mx-auto[class*='max-w-']") ||
-      document.querySelector("main .mx-auto[class*='max-w-']");
-    const contentBounds =
-      pageContentBounds ||
-      pageHeaderCard ||
-      document.querySelector(".sibs-dashboard-header-inner") ||
-      document.querySelector(".app-header-inner") ||
-      document.querySelector("main");
-    const headerBounds =
-      pageHeaderCard ||
-      document.querySelector(".sibs-dashboard-header") ||
-      document.querySelector(".sibs-dashboard-header-skeleton") ||
-      document.querySelector(".app-header");
+    const { contentBounds, headerBounds } = getExpandedChatLayoutElements();
     updateExpandedBounds();
     window.addEventListener("resize", updateExpandedBounds);
 
@@ -2533,12 +2870,16 @@ export default function SiBSChat({
     );
     layoutAnimationRef.current.onfinish = () => {
       layoutAnimationRef.current = null;
+      const scrollerEl = messageScrollRef.current;
+      if (scrollerEl && shouldSnapToBottom(isInitialConversationLoadRef.current, isNearBottomRef.current)) {
+        scrollerEl.scrollTop = scrollerEl.scrollHeight;
+      }
     };
   }, [expandedBounds, isExpanded]);
 
   const toggleExpanded = useCallback(() => {
     // Mobile Chat is always full screen; expansion is only for desktop.
-    if (window.matchMedia?.("(max-width: 639px)")?.matches) return;
+    if (isMobileViewport) return;
     const panel = chatPanelRef.current;
     layoutStartRef.current = panel?.getBoundingClientRect() ?? null;
     layoutAnimationRef.current?.cancel();
@@ -2558,7 +2899,7 @@ export default function SiBSChat({
     if (currentSibsId) {
       saveChatState(currentSibsId, { isExpanded: true });
     }
-  }, [currentSibsId, isExpanded, updateExpandedBounds]);
+  }, [currentSibsId, isExpanded, isMobileViewport, updateExpandedBounds]);
 
   const handleMinimize = useCallback(() => {
     setIsMinimized(true);
@@ -3462,6 +3803,9 @@ export default function SiBSChat({
       setHelpdeskDutyCheckedAt(null);
       return undefined;
     }
+    if (!open) {
+      return undefined;
+    }
     let active = true;
     let inProgress = false;
     let controller = null;
@@ -3507,7 +3851,7 @@ export default function SiBSChat({
       window.removeEventListener('focus', refreshWhenVisible);
       controller?.abort();
     };
-  }, [activeHelpdeskId]);
+  }, [activeHelpdeskId, open]);
 
   const onDutySupportMembers = useMemo(() => {
     if (!visibleHelpdeskDuty) return [];
@@ -3692,6 +4036,7 @@ export default function SiBSChat({
     const scroller = messageScrollRef.current;
     if (!scroller) return;
     scroller.scrollTop = scroller.scrollHeight;
+    lastObservedScrollHeightRef.current = scroller.scrollHeight;
   }, []);
 
   function navigateToLatestMessageAfterSend() {
@@ -3700,11 +4045,13 @@ export default function SiBSChat({
     window.requestAnimationFrame(scrollToLatest);
   }
 
-  // When active conversation changes, mark as initial load and lock nearBottom
+  // When active conversation changes or chat opens, mark as initial load and lock nearBottom
   useEffect(() => {
+    if (!open) return;
     isInitialConversationLoadRef.current = true;
     isNearBottomRef.current = true;
-  }, [chat?.activeConversationId]);
+    lastObservedScrollHeightRef.current = 0;
+  }, [chat?.activeConversationId, open]);
 
   // Adjust scroll position after prepending older messages
   useEffect(() => {
@@ -3769,30 +4116,50 @@ export default function SiBSChat({
 
   // ResizeObserver to track asynchronous height shifts (images, GIFs, media decoding, reactions)
   useEffect(() => {
+    if (!open || chat?.messagesLoading) return undefined;
     const contentEl = messagesListContentRef.current;
     const scrollerEl = messageScrollRef.current;
     if (!contentEl || !scrollerEl) return undefined;
 
+    let rafId = 0;
     const resizeObserver = new ResizeObserver(() => {
-      if (shouldSnapToBottom(isInitialConversationLoadRef.current, isNearBottomRef.current)) {
-        scrollerEl.scrollTop = scrollerEl.scrollHeight;
-      }
+      if (layoutAnimationRef.current) return;
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        if (layoutAnimationRef.current) return;
+        if (shouldSnapToBottom(isInitialConversationLoadRef.current, isNearBottomRef.current)) {
+          scrollToLatest();
+        }
+      });
     });
 
     resizeObserver.observe(contentEl);
 
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
     };
-  }, [chat?.activeConversationId, chat?.messages?.length]);
+  }, [chat?.activeConversationId, chat?.messages?.length, chat?.messagesLoading, open, scrollToLatest]);
 
   const handleMessagesScroll = useCallback((event) => {
     const target = event.currentTarget;
     if (!target) return;
 
+    const currentScrollHeight = target.scrollHeight;
+    // Content growing asynchronously (video/audio/image/Suspense) increases
+    // scrollHeight without the user scrolling up; preserve bottom-lock.
+    if (currentScrollHeight > lastObservedScrollHeightRef.current) {
+      lastObservedScrollHeightRef.current = currentScrollHeight;
+      if (shouldSnapToBottom(isInitialConversationLoadRef.current, isNearBottomRef.current)) {
+        return;
+      }
+    }
+    lastObservedScrollHeightRef.current = currentScrollHeight;
+
     const nearBottom = checkIsNearBottom(
       target.scrollTop,
-      target.scrollHeight,
+      currentScrollHeight,
       target.clientHeight,
       80,
     );
@@ -3852,6 +4219,43 @@ export default function SiBSChat({
     return () => window.clearTimeout(timer);
   }, [attachmentNotice]);
 
+
+  const conversationRowHandlersRef = useRef({});
+
+  const stableSelectConversation = useCallback((conversationId) => {
+    conversationRowHandlersRef.current.handleSelectConversation?.(conversationId);
+  }, []);
+
+  const stableToggleConversationActionMenu = useCallback((conversationId) => {
+    setConversationActionId((current) =>
+      Number(current) === Number(conversationId) ? null : conversationId,
+    );
+  }, []);
+
+  const stableSetNickname = useCallback((conversation) => {
+    conversationRowHandlersRef.current.handleSetNickname?.(conversation);
+  }, []);
+
+  const stableHideConversation = useCallback((conversation) => {
+    return conversationRowHandlersRef.current.handleHideConversation?.(conversation);
+  }, []);
+
+  const stableDeleteConversation = useCallback((conversation) => {
+    conversationRowHandlersRef.current.handleDeleteConversation?.(conversation);
+  }, []);
+
+  const stableContactHelpdesk = useCallback((category) => {
+    conversationRowHandlersRef.current.handleContactHelpdesk?.(category);
+  }, []);
+
+  const renderFolderConversationRow = useCallback(
+    (conversation, nested) =>
+      conversationRowHandlersRef.current.renderConversationRow?.(conversation, {
+        nested,
+        showCategoryBadge: false,
+      }) ?? null,
+    [],
+  );
 
   if (!visible) return null;
 
@@ -4622,7 +5026,7 @@ export default function SiBSChat({
       setIsExpanded(false);
       setExpandedBounds(null);
     }
-    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 639px)")?.matches) {
+    if (isMobileViewport) {
       setIsNavigatingBack(true);
       if (navigateBackTimerRef.current) {
         clearTimeout(navigateBackTimerRef.current);
@@ -4721,261 +5125,36 @@ export default function SiBSChat({
     void chat?.selectConversation?.(conversationId);
   }
 
+  conversationRowHandlersRef.current = {
+    handleSelectConversation,
+    handleSetNickname,
+    handleHideConversation,
+    handleDeleteConversation,
+    handleContactHelpdesk,
+    renderConversationRow,
+  };
+
   function renderConversationRow(conversation, { nested = false, showCategoryBadge = false } = {}) {
-    const selected = Number(chat.activeConversationId) === Number(conversation.id);
     const otherMember = conversation.otherMember;
-    const online = otherMember ? isMemberOnline(otherMember) : false;
-    const isHelpdeskThread = Boolean(conversation.isHelpdesk);
-    const helpdeskLabel = isHelpdeskThread
-      ? getHelpdeskCategoryLabel(conversation.helpdeskCategory) : "";
-    const conversationTypingIds = Array.isArray(
-      chat?.typingByConversation?.[Number(conversation.id)],
-    )
-      ? chat.typingByConversation[Number(conversation.id)]
-      : [];
-
-    const conversationMembers = Array.isArray(conversation?.members)
-      ? conversation.members
-      : [];
-
-    const conversationTypingNames = conversationTypingIds
-      .map((sibsId) =>
-        conversationMembers.find(
-          (member) =>
-            cleanText(member?.sibsId) === cleanText(sibsId),
-        ),
-      )
-      .filter(Boolean)
-      .filter(
-        (member) =>
-          cleanText(member?.sibsId) !== cleanText(currentSibsId),
-      )
-      .map((member) => getChatMemberDisplayName(member))
-      .filter(Boolean);
-
-    const conversationTypingLabel =
-      conversationTypingNames.length === 1
-        ? `${conversationTypingNames[0]} is typing...`
-        : conversationTypingNames.length === 2
-          ? `${conversationTypingNames[0]} and ${conversationTypingNames[1]} are typing...`
-          : conversationTypingNames.length > 2
-            ? `${conversationTypingNames[0]}, ${conversationTypingNames[1]}, and ${
-                conversationTypingNames.length - 2
-              } other${
-                conversationTypingNames.length - 2 === 1 ? "" : "s"
-              } are typing...`
-            : "";
-
-    const preview =
-      conversationTypingLabel ||
-      conversation.lastMessageText ||
-      (conversation.lastMessageType?.includes("DOCUMENT")
-        ? "Sent a document"
-        : conversation.lastMessageType?.includes("VIDEO")
-        ? "Sent a video"
-        : conversation.lastMessageType?.includes("MEDIA")
-          ? "Sent media"
-          : conversation.lastMessageType?.includes("IMAGE")
-            ? "Sent an image"
-            : conversation.lastMessageType === "GIF"
-              ? "GIF"
-              : "No messages yet");
-
-    const actionMenuOpen =
-      Number(conversationActionId) === Number(conversation.id);
-    const actionBusy =
-      Number(conversationActionBusyId) === Number(conversation.id);
-    const categoryBadge = showCategoryBadge ? getConversationCategoryBadge(conversation) : null;
-    const fullDateStr = formatConversationFullDate(conversation.lastMessageAt || conversation.updatedAt);
-
     return (
-      <div
+      <MemoizedConversationRow
         key={conversation.id}
-        role="listitem"
-        className={`group relative mb-1 flex items-center rounded-xl border-l-[3px] transition ${
-          nested ? "ml-2 w-[calc(100%-0.5rem)]" : "w-full"
-        } ${
-          selected
-            ? "border-l-sibs-orange bg-sibs-cream-subtle border-y border-r border-sibs-border/60"
-            : "border-l-transparent hover:bg-sibs-surface"
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => handleSelectConversation(conversation.id)}
-          aria-selected={selected}
-          className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
-        >
-          {isHelpdeskThread ? (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sibs-cream-light text-sibs-orange">
-              {cleanText(conversation.helpdeskCategory).toUpperCase() === "IT"
-                ? <MonitorCog size={18} /> : <HeartHandshake size={18} />}
-            </span>
-          ) : (
-            <ChatAvatar
-              employee={conversation.isGroup ? null : otherMember}
-              initials={conversation.initials}
-              online={online}
-              group={conversation.isGroup}
-              size="md"
-            />
-          )}
-          <span className="min-w-0 flex-1">
-            {isHelpdeskThread ? (
-              <>
-                <span className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 truncate">
-                    <span className="truncate text-[10px] font-extrabold text-sibs-orange">
-                      My {helpdeskLabel} request
-                    </span>
-                    {categoryBadge ? (
-                      <span className={`inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.2 text-[9px] font-bold ${categoryBadge.color}`}>
-                        {categoryBadge.label}
-                      </span>
-                    ) : null}
-                  </span>
-                  <time
-                    dateTime={new Date(conversation.lastMessageAt || conversation.updatedAt || Date.now()).toISOString()}
-                    title={fullDateStr}
-                    className="shrink-0 text-[9px] font-medium text-sibs-faint"
-                  >
-                    {formatConversationTime(conversation.lastMessageAt || conversation.updatedAt, chatClockMs)}
-                  </time>
-                </span>
-                <span className="mt-0.5 block truncate text-xs font-extrabold text-sibs-navy">
-                  {getHelpdeskCaseLabel(conversation)}
-                </span>
-                <span className="mt-0.5 flex min-w-0 items-center gap-2">
-                  <span className={`min-w-0 flex-1 truncate text-[10px] ${conversationTypingLabel ? "font-bold text-sibs-orange" : "text-sibs-muted"}`}>
-                    {preview}
-                  </span>
-                  {conversation.unreadCount > 0 ? (
-                    <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-sibs-orange px-1.5 py-0.5 text-[9px] font-black text-white">
-                      {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
-                    </span>
-                  ) : null}
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 truncate">
-                    <span className="truncate text-sm font-bold text-sibs-navy"
-                      style={!conversation.isGroup ? preferredNameStyle(otherMember, getChatMemberDisplayName(otherMember)) : undefined}>
-                      {!conversation.isGroup
-                        ? cleanText(
-                            otherMember?.chatNickname ||
-                              otherMember?.chat_nickname,
-                          ) ||
-                          (preferredNameStyle(otherMember, getChatMemberDisplayName(otherMember)) ? getChatMemberDisplayName(otherMember) : "") ||
-                          cleanText(otherMember?.displayName) ||
-                          conversation.title
-                        : conversation.title}
-                    </span>
-                    {categoryBadge ? (
-                      <span className={`inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.2 text-[9px] font-bold ${categoryBadge.color}`}>
-                        {categoryBadge.label}
-                      </span>
-                    ) : null}
-                  </span>
-                  <time
-                    dateTime={new Date(conversation.lastMessageAt || conversation.updatedAt || Date.now()).toISOString()}
-                    title={fullDateStr}
-                    className="shrink-0 text-[11px] font-medium text-sibs-faint"
-                  >
-                    {formatConversationTime(conversation.lastMessageAt || conversation.updatedAt, chatClockMs)}
-                  </time>
-                </span>
-                <span className="mt-0.5 flex items-center gap-2">
-                  <span
-                    className={`min-w-0 flex-1 truncate text-xs ${
-                      conversationTypingLabel
-                        ? "font-extrabold text-sibs-orange"
-                        : conversation.unreadCount
-                          ? "font-extrabold text-sibs-navy"
-                          : "font-normal text-sibs-muted"
-                    }`}
-                  >
-                    {preview}
-                  </span>
-                  {conversation.unreadCount > 0 ? (
-                    <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-sibs-orange px-1.5 py-0.5 text-[9px] font-black text-white">
-                      {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
-                    </span>
-                  ) : null}
-                </span>
-              </>
-            )}
-          </span>
-        </button>
-
-        {!conversation.isGroup ? (
-          <div
-            data-chat-conversation-actions
-            className="relative mr-1.5 shrink-0"
-          >
-            <button
-              type="button"
-              aria-label={`Conversation options for ${conversation.title}`}
-              aria-haspopup="menu"
-              aria-expanded={actionMenuOpen}
-              disabled={actionBusy}
-              onClick={() =>
-                setConversationActionId((current) =>
-                  Number(current) === Number(conversation.id)
-                    ? null
-                    : conversation.id,
-                )
-              }
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sibs-faint transition hover:bg-white hover:text-sibs-navy disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {actionBusy ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <MoreHorizontal size={16} />
-              )}
-            </button>
-
-            {actionMenuOpen ? (
-              <div
-                role="menu"
-                className="absolute right-0 top-8 z-40 w-44 overflow-hidden rounded-xl border border-sibs-border bg-white p-1.5 shadow-[0_12px_32px_rgba(4,44,81,0.18)]"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={actionBusy}
-                  onClick={() => handleSetNickname(conversation)}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[10px] font-extrabold text-sibs-navy transition hover:bg-sibs-surface disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Pencil size={14} />
-                  Set nickname
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={actionBusy}
-                  onClick={() => void handleHideConversation(conversation)}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[10px] font-extrabold text-sibs-navy transition hover:bg-sibs-surface disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <EyeOff size={14} />
-                  Hide conversation
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={actionBusy}
-                  onClick={() => handleDeleteConversation(conversation)}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[10px] font-extrabold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Trash2 size={14} />
-                  Delete conversation
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+        conversation={conversation}
+        selected={Number(chat.activeConversationId) === Number(conversation.id)}
+        online={Boolean(otherMember && isMemberOnline(otherMember))}
+        nested={nested}
+        showCategoryBadge={showCategoryBadge}
+        currentSibsId={currentSibsId}
+        typingIds={chat?.typingByConversation?.[Number(conversation.id)] || EMPTY_TYPING_IDS}
+        chatClockMs={chatClockMs}
+        actionMenuOpen={Number(conversationActionId) === Number(conversation.id)}
+        actionBusy={Number(conversationActionBusyId) === Number(conversation.id)}
+        onSelect={stableSelectConversation}
+        onToggleActionMenu={stableToggleConversationActionMenu}
+        onSetNickname={stableSetNickname}
+        onHideConversation={stableHideConversation}
+        onDeleteConversation={stableDeleteConversation}
+      />
     );
   }
 
@@ -5116,7 +5295,7 @@ export default function SiBSChat({
         onDragLeave={handleChatDragLeave}
         onDrop={handleChatDrop}
         onDragEnd={() => setDraggingAttachments(false)}
-        className={`font-jakarta fixed z-[110] flex overflow-hidden rounded-2xl border border-sibs-border bg-white shadow-2xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none max-sm:!inset-0 max-sm:!h-[100dvh] max-sm:!w-screen max-sm:!rounded-none max-sm:!border-0 ${
+        className={`font-jakarta fixed z-[110] flex overflow-hidden rounded-2xl border border-sibs-border bg-white shadow-2xl transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none max-sm:!inset-0 max-sm:!h-[100dvh] max-sm:!w-screen max-sm:!rounded-none max-sm:!border-0 ${
           isMinimized
             ? "pointer-events-none opacity-0 invisible translate-y-4 scale-95"
             : open
@@ -5128,7 +5307,7 @@ export default function SiBSChat({
             : "w-[min(440px,calc(100vw-2rem))] h-[min(680px,calc(100dvh-3rem))]"
         } right-4 sm:right-6 bottom-4 sm:bottom-6`}
         style={
-          isExpanded && expandedBounds && !(typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches)
+          isExpanded && expandedBounds && !isMobileViewport
             ? {
                 left: `${expandedBounds.left}px`,
                 right: "auto",
@@ -5162,7 +5341,7 @@ export default function SiBSChat({
         ) : null}
 
         <aside
-          className={`flex flex-col bg-white overflow-hidden transition-all duration-200 ${
+          className={`flex flex-col bg-white overflow-hidden ${
             isExpanded
               ? "w-[320px] shrink-0 border-r border-sibs-border h-full"
               : hasActiveMobileView
@@ -5389,7 +5568,7 @@ export default function SiBSChat({
               {helpdeskRequestScopeError}
             </p>
           ) : null}
-          {open && !requestableHelpdeskCategories ? (
+          {open && activeCategoryTab === "helpdesk" && !requestableHelpdeskCategories ? (
             <p className="mx-3 mt-2 text-[10px] font-semibold text-sibs-muted">Checking Helpdesk access…</p>
           ) : null}
           {helpdeskStartError ? (
@@ -5410,12 +5589,12 @@ export default function SiBSChat({
                 folders={chatSidebarFolders}
                 expandedFolders={expandedChatFolders}
                 onFoldersChange={updateChatFolders}
-                onHelpdeskContact={handleContactHelpdesk}
+                onHelpdeskContact={stableContactHelpdesk}
                 canRequestHelpdesk={canRequestHelpdesk}
                 helpdeskStartingCategory={helpdeskStartingCategory}
                 helpdeskScopePending={!Array.isArray(requestableHelpdeskCategories)}
               >
-                {(conversation, nested) => renderConversationRow(conversation, { nested, showCategoryBadge: false })}
+                {renderFolderConversationRow}
               </ChatFolderList>
             ) : (
               <div className="space-y-0.5" role="list" aria-label="Conversation list">
@@ -5495,9 +5674,9 @@ export default function SiBSChat({
         </aside>
 
         <div
-          className={`relative flex min-w-0 flex-col bg-white overflow-hidden transition-all duration-200 ${
+          className={`relative flex min-w-0 flex-col bg-white overflow-hidden ${
             isExpanded
-              ? "flex-1 h-full"
+              ? "flex-1 h-full sm:min-w-[360px]"
               : hasActiveMobileView
                 ? "w-full flex-1 h-full"
                 : "hidden"
@@ -5882,7 +6061,7 @@ export default function SiBSChat({
               >
                 {isCustomTheme ? (
                   <div
-                    className="pointer-events-none absolute inset-0 bg-slate-900/10 dark:bg-slate-950/20 backdrop-blur-[0.5px]"
+                    className="pointer-events-none absolute inset-0 bg-slate-900/15 dark:bg-slate-950/25"
                     aria-hidden="true"
                   />
                 ) : null}
@@ -6402,20 +6581,20 @@ export default function SiBSChat({
 
                                         if (isVideo) {
                                           return (
-                                            <ChatVideoPlayer
-                                              key={attachment.id}
-                                              attachment={attachment}
-                                            />
+                                            <Suspense key={attachment.id} fallback={null}>
+                                              <ChatVideoPlayer attachment={attachment} />
+                                            </Suspense>
                                           );
                                         }
 
                                         if (isAudio) {
                                           return (
-                                            <ChatAudioPlayer
-                                              key={attachment.id}
-                                              attachment={attachment}
-                                              mine={mine}
-                                            />
+                                            <Suspense key={attachment.id} fallback={null}>
+                                              <ChatAudioPlayer
+                                                attachment={attachment}
+                                                mine={mine}
+                                              />
+                                            </Suspense>
                                           );
                                         }
 
@@ -6429,11 +6608,13 @@ export default function SiBSChat({
                                             aria-label={`View ${attachment.originalName || "image"} in SiBS Chat`}
                                           >
                                             {isChatHeicImage(attachment) ? (
-                                              <ChatHeicThumbnail
-                                                attachmentId={attachment.id}
-                                                alt={attachment.originalName || "HEIC image"}
-                                                className="max-h-56 w-full object-cover"
-                                              />
+                                              <Suspense fallback={null}>
+                                                <ChatHeicThumbnail
+                                                  attachmentId={attachment.id}
+                                                  alt={attachment.originalName || "HEIC image"}
+                                                  className="max-h-56 w-full object-cover"
+                                                />
+                                              </Suspense>
                                             ) : (
                                               <img
                                                 src={attachmentUrl}
@@ -6881,7 +7062,9 @@ export default function SiBSChat({
                               className="h-full w-full bg-black object-cover"
                             />
                           ) : isChatHeicImage(item.file) ? (
-                            <ChatHeicThumbnail file={item.file} alt={item.file.name} className="h-full w-full object-cover" />
+                            <Suspense fallback={null}>
+                              <ChatHeicThumbnail file={item.file} alt={item.file.name} className="h-full w-full object-cover" />
+                            </Suspense>
                           ) : (
                             <img
                               src={item.previewUrl}
@@ -7322,20 +7505,26 @@ export default function SiBSChat({
             }
           />
 
-          <ChatThemeModal
-            open={themeModalOpen}
-            onClose={() => setThemeModalOpen(false)}
-            conversation={activeConversation}
-          />
+          {themeModalOpen ? (
+            <Suspense fallback={null}>
+              <ChatThemeModal
+                open={themeModalOpen}
+                onClose={() => setThemeModalOpen(false)}
+                conversation={activeConversation}
+              />
+            </Suspense>
+          ) : null}
         </div>
       </section>
 
       {documentPreview ? (
-        <ChatDocumentPreviewModal
-          attachment={documentPreview}
-          getPreview={getChatAttachmentPreview}
-          onClose={closeDocumentPreview}
-        />
+        <Suspense fallback={null}>
+          <ChatDocumentPreviewModal
+            attachment={documentPreview}
+            getPreview={getChatAttachmentPreview}
+            onClose={closeDocumentPreview}
+          />
+        </Suspense>
       ) : null}
 
       {nicknameConversation && typeof document !== "undefined"
