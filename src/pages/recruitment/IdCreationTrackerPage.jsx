@@ -11,21 +11,23 @@ export default function IdCreationTrackerPage() {
 
       <main className="sibs-dashboard-main-wide">
         <div className="mx-auto w-full max-w-[1700px] space-y-3.5 sm:space-y-4 2xl:space-y-5">
-          <PageHeaderHero
-            kicker="Recruitment Pipeline"
-            title="ID Creation Tracker"
-            description="Monitor employee ID requests, creation, issuance, and distribution."
-          />
+          <div className="sibs-page-header-in">
+            <PageHeaderHero
+              kicker="Recruitment Pipeline"
+              title="ID Creation Tracker"
+              description="Monitor employee ID requests, creation, issuance, and distribution."
+            />
+          </div>
 
           <section
             aria-label="Employee ID creation records"
             className="sibs-page-card-in sibs-card rounded-2xl border border-sibs-border bg-white font-jakarta shadow-sm"
           >
             <div className="border-b border-sibs-border px-4 py-3 sm:px-5">
-              <h2 className="font-heading text-base font-bold text-sibs-navy">
+              <h2 className="sibs-card-title">
                 Employee ID Creation Records
               </h2>
-              <p className="sibs-text-xs mt-1 font-medium text-sibs-muted">
+              <p className="sibs-card-subtitle">
                 Physical employee identification cards, separate from Kronos account provisioning.
               </p>
             </div>

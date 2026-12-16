@@ -34,11 +34,13 @@ import {
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import React, {
+  memo,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { useUser } from "../../services/context/UserContext";
@@ -55,6 +57,159 @@ import UserDropdown from "./dropdown/UserDropdown";
 import NotificationDropdown from "./dropdown/NotificationDropdown";
 import HeaderCalendarModal from "./HeaderCalendarModal";
 import AuditNotificationBell from "./AuditNotificationBell";
+
+const manilaDateFormatter = createSystemDateTimeFormatter("en-PH", {
+  timeZone: "Asia/Manila",
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  weekday: "long",
+});
+const manilaMobileDateFormatter = createSystemDateTimeFormatter("en-PH", {
+  timeZone: "Asia/Manila",
+  month: "short",
+  day: "numeric",
+  weekday: "short",
+});
+const manilaTimeFormatter = createSystemDateTimeFormatter("en-PH", {
+  timeZone: "Asia/Manila",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: true,
+});
+
+const manilaClockListeners = new Set();
+let manilaClockSnapshot = { date: "", mobileDate: "", time: "" };
+let manilaAuthoritativeEpochMs = null;
+let manilaPerformanceAnchorMs = null;
+let manilaSyncInFlight = false;
+let manilaTickInterval = null;
+let manilaResyncInterval = null;
+let manilaEventsBound = false;
+
+function getManilaDisplayNow() {
+  if (
+    Number.isFinite(manilaAuthoritativeEpochMs) &&
+    Number.isFinite(manilaPerformanceAnchorMs)
+  ) {
+    // Monotonic elapsed time avoids clock jumps when a device's system
+    // clock is changed after successful server synchronization.
+    return new Date(
+      manilaAuthoritativeEpochMs + Math.max(0, performance.now() - manilaPerformanceAnchorMs),
+    );
+  }
+  return new Date();
+}
+
+function updateManilaClockSnapshot() {
+  const displayNow = getManilaDisplayNow();
+  const nextDate = manilaDateFormatter.format(displayNow);
+  const nextMobileDate = manilaMobileDateFormatter.format(displayNow);
+  const nextTime = manilaTimeFormatter.format(displayNow);
+  if (
+    manilaClockSnapshot.date === nextDate &&
+    manilaClockSnapshot.mobileDate === nextMobileDate &&
+    manilaClockSnapshot.time === nextTime
+  ) {
+    return;
+  }
+  manilaClockSnapshot = {
+    date: nextDate,
+    mobileDate: nextMobileDate,
+    time: nextTime,
+  };
+  manilaClockListeners.forEach((listener) => listener());
+}
+
+async function syncManilaClock() {
+  if (manilaSyncInFlight) return;
+  manilaSyncInFlight = true;
+  try {
+    const requestStartedAt = performance.now();
+    const payload = await getManilaClock();
+    const requestEndedAt = performance.now();
+
+    const nextEpochMs = Number(payload?.serverEpochMs);
+    if (
+      !payload?.success ||
+      payload?.timeZone !== "Asia/Manila" ||
+      !Number.isFinite(nextEpochMs) ||
+      nextEpochMs <= 0
+    ) return;
+
+    manilaAuthoritativeEpochMs =
+      nextEpochMs + Math.max(0, requestEndedAt - requestStartedAt) / 2;
+    manilaPerformanceAnchorMs = requestEndedAt;
+    updateManilaClockSnapshot();
+  } catch (error) {
+    console.warn(
+      "[Header] Unable to synchronize authoritative Manila clock:",
+      error?.message || error,
+    );
+  } finally {
+    manilaSyncInFlight = false;
+  }
+}
+
+function handleManilaClockResume() {
+  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+  updateManilaClockSnapshot();
+  void syncManilaClock();
+}
+
+function startManilaClockLoop() {
+  if (typeof window === "undefined") return;
+  updateManilaClockSnapshot();
+  if (!manilaTickInterval) {
+    void syncManilaClock();
+    manilaTickInterval = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      updateManilaClockSnapshot();
+    }, 1000);
+    manilaResyncInterval = window.setInterval(syncManilaClock, 5 * 60_000);
+  }
+  if (!manilaEventsBound) {
+    manilaEventsBound = true;
+    window.addEventListener("focus", handleManilaClockResume);
+    document.addEventListener("visibilitychange", handleManilaClockResume);
+  }
+}
+
+function stopManilaClockLoop() {
+  if (manilaClockListeners.size > 0 || typeof window === "undefined") return;
+  if (manilaTickInterval) {
+    window.clearInterval(manilaTickInterval);
+    manilaTickInterval = null;
+  }
+  if (manilaResyncInterval) {
+    window.clearInterval(manilaResyncInterval);
+    manilaResyncInterval = null;
+  }
+  if (manilaEventsBound) {
+    manilaEventsBound = false;
+    window.removeEventListener("focus", handleManilaClockResume);
+    document.removeEventListener("visibilitychange", handleManilaClockResume);
+  }
+}
+
+function subscribeManilaClock(listener) {
+  manilaClockListeners.add(listener);
+  startManilaClockLoop();
+  return () => {
+    manilaClockListeners.delete(listener);
+    stopManilaClockLoop();
+  };
+}
+
+const ManilaClockText = memo(function ManilaClockText({ field, fallback }) {
+  const value = useSyncExternalStore(
+    subscribeManilaClock,
+    () => manilaClockSnapshot[field],
+    () => "",
+  );
+  return value || fallback;
+});
 
 const ADMIN_ROLES = [
   "admin",
@@ -979,9 +1134,6 @@ function HeaderContent() {
   ).trim();
 
   const [mounted, setMounted] = useState(false);
-  const [dateStr, setDateStr] = useState("");
-  const [mobileDateStr, setMobileDateStr] = useState("");
-  const [timeStr, setTimeStr] = useState("");
   const [calendarOpen, setCalendarOpen] = useState(false);
   // Only SiBS Calendar instances opened from an interview should return to it.
   const returnToInterviewRef = useRef(false);
@@ -1103,121 +1255,6 @@ function HeaderContent() {
       navigate("/login", { replace: true });
     }
   }, [mounted, loading, user, pathname, navigate]);
-
-  useEffect(() => {
-    // Explicit Manila formatting keeps the display consistent across browser
-    // timezones, including devices configured outside the Philippines.
-    const dateFormatter = createSystemDateTimeFormatter("en-PH", {
-      timeZone: "Asia/Manila",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      weekday: "long",
-    });
-    const mobileDateFormatter = createSystemDateTimeFormatter("en-PH", {
-      timeZone: "Asia/Manila",
-      month: "short",
-      day: "numeric",
-      weekday: "short",
-    });
-    const timeFormatter = createSystemDateTimeFormatter("en-PH", {
-      timeZone: "Asia/Manila",
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    });
-
-    let cancelled = false;
-    let syncInFlight = false;
-    let authoritativeEpochMs = null;
-    let performanceAnchorMs = null;
-
-    const getDisplayNow = () => {
-      if (
-        Number.isFinite(authoritativeEpochMs) &&
-        Number.isFinite(performanceAnchorMs)
-      ) {
-        // Monotonic elapsed time avoids clock jumps when a device's system
-        // clock is changed after successful server synchronization.
-        return new Date(
-          authoritativeEpochMs + Math.max(0, performance.now() - performanceAnchorMs),
-        );
-      }
-
-      // Display a live clock immediately if the server is unreachable; the
-      // authoritative clock replaces this fallback as soon as it responds.
-      return new Date();
-    };
-
-    const updateClock = () => {
-      if (cancelled) return;
-      const displayNow = getDisplayNow();
-      setDateStr(dateFormatter.format(displayNow));
-      setMobileDateStr(mobileDateFormatter.format(displayNow));
-      setTimeStr(timeFormatter.format(displayNow));
-    };
-
-    const syncClock = async () => {
-      if (cancelled || syncInFlight) return;
-      syncInFlight = true;
-      try {
-        const requestStartedAt = performance.now();
-        const payload = await getManilaClock();
-        const requestEndedAt = performance.now();
-        if (cancelled) return;
-
-        const nextEpochMs = Number(payload?.serverEpochMs);
-        if (
-          !payload?.success ||
-          payload?.timeZone !== "Asia/Manila" ||
-          !Number.isFinite(nextEpochMs) ||
-          nextEpochMs <= 0
-        ) return;
-
-        // The API timestamp is captured when the response is prepared.
-        // Approximately half of the round trip accounts for its transit.
-        authoritativeEpochMs =
-          nextEpochMs + Math.max(0, requestEndedAt - requestStartedAt) / 2;
-        performanceAnchorMs = requestEndedAt;
-        updateClock();
-      } catch (error) {
-        console.warn(
-          "[Header] Unable to synchronize authoritative Manila clock:",
-          error?.message || error,
-        );
-      } finally {
-        syncInFlight = false;
-      }
-    };
-
-    updateClock();
-    void syncClock();
-
-    const tickInterval = window.setInterval(updateClock, 250);
-    const resyncInterval = window.setInterval(syncClock, 5 * 60_000);
-    const handleWindowFocus = () => {
-      updateClock();
-      void syncClock();
-    };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        updateClock();
-        void syncClock();
-      }
-    };
-
-    window.addEventListener("focus", handleWindowFocus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(tickInterval);
-      window.clearInterval(resyncInterval);
-      window.removeEventListener("focus", handleWindowFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, []);
 
   useEffect(() => {
     function handleOutsideClick(event) {
@@ -1810,9 +1847,9 @@ function HeaderContent() {
           >
             <Clock className="h-4 w-4 shrink-0 text-sibs-orange" aria-hidden="true" />
             <div className="flex min-w-0 flex-col leading-tight">
-              <span className="whitespace-nowrap text-[10px] font-semibold text-sibs-muted">{dateStr || "Loading date..."}</span>
+              <span className="whitespace-nowrap text-[10px] font-semibold text-sibs-muted"><ManilaClockText field="date" fallback="Loading date..." /></span>
               <span className="whitespace-nowrap text-[12px] font-extrabold tabular-nums text-sibs-navy">
-                <time>{timeStr || "--:--:--"}</time>
+                <time><ManilaClockText field="time" fallback="--:--:--" /></time>
                 <span className="ml-1.5 text-[9px] font-bold text-sibs-muted">PHT</span>
               </span>
             </div>
@@ -1827,7 +1864,7 @@ function HeaderContent() {
             title="SiBS Calendar · Powered by Google Calendar · Philippine Standard Time"
           >
             <CalendarDays className="h-4 w-4 shrink-0 text-sibs-orange" aria-hidden="true" />
-            <span className="whitespace-nowrap tabular-nums">{timeStr || "--:--"}</span>
+            <span className="whitespace-nowrap tabular-nums"><ManilaClockText field="time" fallback="--:--" /></span>
             <span className="hidden text-[9px] font-extrabold text-sibs-muted lg:inline">PHT</span>
           </button>
 
@@ -1873,14 +1910,14 @@ function HeaderContent() {
           <div className="flex shrink-0 items-center gap-1">
             <CalendarDays className="h-3.5 w-3.5 shrink-0 text-sibs-orange" aria-hidden="true" />
             <span className="whitespace-nowrap text-[10.5px] font-semibold text-sibs-muted">
-              {mobileDateStr || "Loading date..."}
+              <ManilaClockText field="mobileDate" fallback="Loading date..." />
             </span>
           </div>
           <span className="text-sibs-border-subtle select-none text-[11px]" aria-hidden="true">•</span>
           <div className="flex shrink-0 items-center gap-1">
             <Clock className="h-3.5 w-3.5 shrink-0 text-sibs-orange" aria-hidden="true" />
             <time className="whitespace-nowrap text-[12px] font-extrabold tabular-nums text-sibs-navy">
-              {timeStr || "--:--:--"}
+              <ManilaClockText field="time" fallback="--:--:--" />
             </time>
             <span className="rounded border border-sibs-border-subtle bg-white px-1 py-0.5 text-[8.5px] font-extrabold leading-none text-sibs-muted">PHT</span>
           </div>

@@ -1,5 +1,4 @@
 import { chartScale, chartValue } from "./insightsAxisScale.js";
-import "./insights-axis-chart.css";
 
 const fmt = value => value.toLocaleString("en-PH", { maximumFractionDigits: 2 });
 
