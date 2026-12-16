@@ -1,3 +1,5 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
+import SelectDropdown from "@/components/ui/SelectDropdown";
 import { useState, useMemo } from "react";
 import { useNHO } from "../NHOContext";
 import NHODocumentVerificationModal from "./NHODocumentVerificationModal";
@@ -140,49 +142,44 @@ function NHODocumentVerificationQueue() {
             />
           </div>
 
-          <label className="space-y-1 xl:col-span-2">
+          <div className="space-y-1 xl:col-span-2">
             <span className="block sibs-text-micro font-extrabold uppercase tracking-wider text-sibs-navy">Category</span>
-            <select
+            <SelectDropdown
+              label="Category"
+              hideLabel
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full !h-8.5 rounded-xl border border-sibs-border bg-white px-3 text-xs font-semibold text-sibs-navy focus:border-sibs-orange focus:outline-none"
-            >
-              <option value="all">All Categories</option>
-              <option value="major">Major Requirements (4)</option>
-              <option value="agreement">Essential Agreements (3)</option>
-              <option value="other">Other Non-Majors</option>
-            </select>
-          </label>
+              options={[{ value: "all", label: "All Categories" }, { value: "major", label: "Major Requirements (4)" }, { value: "agreement", label: "Essential Agreements (3)" }, { value: "other", label: "Other Non-Majors" }]}
+              onChange={setCategoryFilter}
+              clearable={false}
+              placeholder="Category"
+            />
+          </div>
 
-          <label className="space-y-1 xl:col-span-2">
+          <div className="space-y-1 xl:col-span-2">
             <span className="block sibs-text-micro font-extrabold uppercase tracking-wider text-sibs-navy">Status</span>
-            <select
+            <SelectDropdown
+              label="Status"
+              hideLabel
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full !h-8.5 rounded-xl border border-sibs-border bg-white px-3 text-xs font-semibold text-sibs-navy focus:border-sibs-orange focus:outline-none"
-            >
-              <option value="all">All Statuses</option>
-              <option value="For Verification">For Verification Only</option>
-              <option value="Verified">Verified</option>
-              <option value="Needs Correction">Needs Correction</option>
-            </select>
-          </label>
+              options={[{ value: "all", label: "All Statuses" }, { value: "For Verification", label: "For Verification Only" }, { value: "Verified", label: "Verified" }, { value: "Needs Correction", label: "Needs Correction" }]}
+              onChange={setStatusFilter}
+              clearable={false}
+              placeholder="Status"
+            />
+          </div>
 
-          <label className="space-y-1 xl:col-span-3">
+          <div className="space-y-1 xl:col-span-3">
             <span className="block sibs-text-micro font-extrabold uppercase tracking-wider text-sibs-navy">Applicant</span>
-            <select
+            <SelectDropdown
+              label="Applicant"
+              hideLabel
               value={selectedApplicantFilter}
-              onChange={(e) => setSelectedApplicantFilter(e.target.value)}
-              className="w-full !h-8.5 rounded-xl border border-sibs-border bg-white px-3 text-xs font-semibold text-sibs-navy focus:border-sibs-orange focus:outline-none"
-            >
-              <option value="all">All Applicants</option>
-              {applicants.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={[{ value: "all", label: "All Applicants" }, ...applicants.map((a) => ({ value: a.id, label: a.fullName }))]}
+              onChange={setSelectedApplicantFilter}
+              clearable={false}
+              placeholder="Applicant"
+            />
+          </div>
         </div>
 
         <div className="min-w-0 overflow-hidden rounded-xl border border-sibs-border bg-white">
@@ -276,7 +273,7 @@ function NHODocumentVerificationQueue() {
                                 : "Physical Copy / Upload")}
                           </div>
                           <div className="sibs-text-micro text-sibs-muted">
-                            {document.submittedDate ? `Submitted: ${document.submittedDate}` : "Session Recorded"}
+                            {document.submittedDate ? `Submitted: ${formatNhoDate(document.submittedDate)}` : "Session Recorded"}
                             {document.fileSize ? ` (${document.fileSize})` : ""}
                           </div>
                         </td>

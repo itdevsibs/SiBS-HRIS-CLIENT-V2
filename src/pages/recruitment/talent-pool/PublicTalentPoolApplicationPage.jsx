@@ -1271,7 +1271,9 @@ function isApprovedActivePosition(position = {}) {
   const status = normalizedPosition.status.toLowerCase();
   const approvalStatus = normalizedPosition.approvalStatus.toLowerCase();
 
-  return status === "active" && approvalStatus === "approved";
+  return Boolean(normalizedPosition.positionId && normalizedPosition.positionTitle) &&
+    !position.deleted_at && !position.deletedAt &&
+    status === "active" && approvalStatus === "approved";
 }
 
 function getApplicationQuestionTextOptions(question = {}) {
@@ -1328,9 +1330,16 @@ function getAvailablePositionDisplayLabel(position = {}) {
   const accountName =
     normalizedPosition.accountName || normalizedPosition.accountGhlName;
 
-  return accountName
+  const title = accountName
     ? `${normalizedPosition.positionTitle} — ${accountName}`
     : normalizedPosition.positionTitle;
+
+  return [normalizedPosition.positionId, title].filter(Boolean).join(" · ");
+}
+
+function getAvailablePositionContext(position = {}) {
+  const normalizedPosition = normalizeAvailablePosition(position);
+  return normalizedPosition.department;
 }
 
 function FieldLabel({ children }) {
@@ -1666,6 +1675,9 @@ function PositionJobDescriptionDropdown({
   disabled = false,
   onOpenJobDescription,
   openingKeys = [],
+  onRefreshPositions,
+  refreshing = false,
+  refreshError = "",
 }) {
   const dropdownRef = useRef(null);
   const dropdownPanelRef = useRef(null);
@@ -1676,9 +1688,7 @@ function PositionJobDescriptionDropdown({
     width: 0,
   });
 
-  const cleanPositions = toArray(positions).filter((position) =>
-    cleanText(position?.positionTitle || position?.position_title),
-  );
+  const cleanPositions = toArray(positions).filter(isApprovedActivePosition);
 
   const selectedPosition = cleanPositions.find(
     (position) => String(getPositionKey(position)) === String(value || ""),
@@ -1743,7 +1753,7 @@ function PositionJobDescriptionDropdown({
   function handleSelect(position) {
     const positionKey = getPositionKey(position);
 
-    if (!positionKey) return;
+    if (!positionKey || refreshing || !isApprovedActivePosition(position)) return;
 
     onChange(positionKey, position);
     setOpen(false);
@@ -1757,7 +1767,14 @@ function PositionJobDescriptionDropdown({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen((previous) => !previous)}
+        onClick={() => {
+          if (open) {
+            setOpen(false);
+          } else {
+            setOpen(true);
+            onRefreshPositions?.();
+          }
+        }}
         className={`flex h-9 2xl:h-10 w-full min-w-0 items-center justify-between gap-2.5 2xl:gap-3 rounded-[10px] border bg-sibs-surface px-2.5 2xl:px-3 text-left text-xs font-semibold outline-none transition ${
           open
             ? "border-sibs-orange bg-white ring-4 ring-sibs-orange/10"
@@ -1769,6 +1786,7 @@ function PositionJobDescriptionDropdown({
         }`}
       >
         <span
+          title={selectedPosition ? [displayText, getAvailablePositionContext(selectedPosition)].filter(Boolean).join(" · ") : undefined}
           className={`min-w-0 flex-1 truncate ${
             selectedPosition ? "text-sibs-navy" : "text-sibs-muted"
           }`}
@@ -1804,7 +1822,13 @@ function PositionJobDescriptionDropdown({
               }}
             >
               <div className="max-h-72 overflow-y-auto">
-                {cleanPositions.length > 0 ? (
+                {refreshing ? (
+                  <div className="flex items-center gap-2 px-3 py-3 text-xs font-semibold text-sibs-muted">
+                    <Loader2 size={15} className="animate-spin" /> Checking approved positions...
+                  </div>
+                ) : refreshError ? (
+                  <div className="px-3 py-3 text-xs font-semibold text-sibs-muted">{refreshError}</div>
+                ) : cleanPositions.length > 0 ? (
                   cleanPositions.map((position) => {
                     const positionTitle = cleanText(
                       position?.positionTitle || position?.position_title,
@@ -1834,8 +1858,11 @@ function PositionJobDescriptionDropdown({
                               : "text-sibs-navy hover:bg-sibs-cream-light hover:text-sibs-orange"
                           }`}
                         >
-                          <span className="block min-w-0 truncate">
+                          <span className="block min-w-0 break-words leading-relaxed">
                             {getAvailablePositionDisplayLabel(position)}
+                          </span>
+                          <span className="mt-1 block break-words text-[11px] font-medium text-sibs-muted">
+                            {getAvailablePositionContext(position)}
                           </span>
                         </button>
 
@@ -3168,6 +3195,9 @@ export default function PublicTalentPoolApplicationPage() {
   const [applicationQuestionsError, setApplicationQuestionsError] =
     useState("");
   const [activePositionOptions, setActivePositionOptions] = useState([]);
+  const [refreshingPositions, setRefreshingPositions] = useState(false);
+  const [positionRefreshError, setPositionRefreshError] = useState("");
+  const positionRefreshRequest = useRef(0);
   const [formOptions, setFormOptions] = useState(defaultFormOptions);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [isLoadingReferralPrefill, setIsLoadingReferralPrefill] =
@@ -3788,7 +3818,34 @@ export default function PublicTalentPoolApplicationPage() {
     }));
   }
 
+  async function refreshApprovedPositions() {
+    const request = ++positionRefreshRequest.current;
+    setRefreshingPositions(true);
+    setPositionRefreshError("");
+    try {
+      const response = await getTalentPoolOpenPositions();
+      if (!response?.success || !Array.isArray(response.data)) {
+        throw new Error("Unable to verify approved positions. Close and reopen the list to retry.");
+      }
+      const positions = sortAvailablePositions(response.data.map(normalizeAvailablePosition).filter(isApprovedActivePosition));
+      if (request !== positionRefreshRequest.current) return null;
+      setActivePositionOptions(positions);
+      if (form.selectedAvailablePositionId && !positions.some((position) => getPositionKey(position) === String(form.selectedAvailablePositionId))) {
+        handleAvailablePositionChange("", {});
+      }
+      return positions;
+    } catch (error) {
+      if (request !== positionRefreshRequest.current) return null;
+      setActivePositionOptions([]);
+      setPositionRefreshError(error.message || "Unable to verify approved positions.");
+      return null;
+    } finally {
+      if (request === positionRefreshRequest.current) setRefreshingPositions(false);
+    }
+  }
+
   function handleAvailablePositionChange(positionKey, position) {
+    if (positionKey && !isApprovedActivePosition(position)) return;
     const normalizedPosition = normalizeAvailablePosition(position);
 
     setForm((previous) => ({
@@ -4804,6 +4861,11 @@ export default function PublicTalentPoolApplicationPage() {
     if (!applicantNameAvailable) return;
     if (!validatePageOne()) return;
 
+    const currentPositions = await refreshApprovedPositions();
+    if (!currentPositions?.some((position) => getPositionKey(position) === String(form.selectedAvailablePositionId))) {
+      showStatusModal({ type: "error", title: "Position unavailable", message: "Please select a currently approved active position before continuing." });
+      return;
+    }
     setIsPageOneComplete(true);
 
     const positionId = cleanText(form.positionId);
@@ -4907,6 +4969,12 @@ export default function PublicTalentPoolApplicationPage() {
       const response = await submitPublicTalentPoolApplication(submitForm);
 
       if (!response?.success) {
+        if (response?.code === "POSITION_NOT_AVAILABLE") {
+          handleAvailablePositionChange("", {});
+          await refreshApprovedPositions();
+          showStatusModal({ type: "error", title: "Position unavailable", message: response.message || "Please select a currently approved active position." });
+          return;
+        }
         if (response?.code === "APPLICANT_NAME_EXISTS") {
           const nameKey = buildApplicantNameCheckKey({
             firstName: form.firstName,
@@ -5265,8 +5333,11 @@ export default function PublicTalentPoolApplicationPage() {
 
                   <PositionJobDescriptionDropdown
                     value={form.selectedAvailablePositionId}
-                    disabled={isLoadingData || !activePositionOptions.length}
+                    disabled={isLoadingData}
                     positions={activePositionOptions}
+                    onRefreshPositions={refreshApprovedPositions}
+                    refreshing={refreshingPositions}
+                    refreshError={positionRefreshError}
                     placeholder={
                       isLoadingData
                         ? "Loading positions..."

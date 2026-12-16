@@ -149,9 +149,9 @@ function NHORoleHeader({
                   : role === "Applicant"
                   ? [
                       { id: "overview", label: "My NHO Overview", icon: Sparkles },
-                      { id: "majors", label: "Major Requirements", icon: CheckCircle },
                       { id: "orientation", label: "SiBS Orientation", icon: Sparkles },
                       { id: "agreements", label: "Essential Agreements", icon: CheckCircle },
+                      { id: "majors", label: "Major Requirements", icon: CheckCircle },
                       { id: "requirements", label: "Non-Major Requirements", icon: CheckCircle },
                       { id: "profile", label: "Personal Information", icon: Sparkles },
                       { id: "login-sim", label: "Temporary Access Demo", icon: Sparkles },

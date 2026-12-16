@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import React, { useState } from "react";
 import { useNHO } from "../NHOContext";
 import { MetricCard, MetricGrid } from "@/components/ui";
@@ -155,7 +156,7 @@ function NHOHandoffsView({ onOpenApplicantDetails }) {
                         </strong>
                       </span>
                       <span>•</span>
-                      <span>Deadline: {app.nonMajorDeadlineDate}</span>
+                      <span>Deadline: {formatNhoDate(app.nonMajorDeadlineDate)}</span>
                     </div>
 
                     {/* HR Return Remarks */}

@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { useState } from "react";
 import { useNHO } from "../NHOContext";
 import {
@@ -298,9 +299,8 @@ function NHOHRDashboard({ subTab = "handoffs", onSubTabChange }) {
                           Training Schedule Date
                         </span>
                         <span className="font-bold text-sibs-orange sibs-text-xs block mt-1">
-                          {selectedHandoff.qdsAssignedScheduleDate ||
-                            selectedHandoff.scheduledNhoDate ||
-                            "Unassigned"}
+                          {formatNhoDate(selectedHandoff.qdsAssignedScheduleDate ||
+                            selectedHandoff.scheduledNhoDate, "Unassigned")}
                         </span>
                       </div>
                       <div className="p-3 bg-white rounded-xl border border-sibs-border">
@@ -308,7 +308,7 @@ function NHOHRDashboard({ subTab = "handoffs", onSubTabChange }) {
                           Physical NHO Date
                         </span>
                         <span className="font-bold text-sibs-navy sibs-text-xs block mt-1">
-                          {selectedHandoff.clearedDate || selectedHandoff.scheduledNhoDate}
+                          {formatNhoDate(selectedHandoff.clearedDate || selectedHandoff.scheduledNhoDate)}
                         </span>
                       </div>
                       <div className="p-3 bg-white rounded-xl border border-sibs-border">
@@ -316,7 +316,7 @@ function NHOHRDashboard({ subTab = "handoffs", onSubTabChange }) {
                           14-Day Non-Major Deadline
                         </span>
                         <span className="font-bold text-sibs-navy sibs-text-xs block mt-1">
-                          {selectedHandoff.nonMajorDeadlineDate}
+                          {formatNhoDate(selectedHandoff.nonMajorDeadlineDate)}
                         </span>
                       </div>
                       <div className="p-3 bg-white rounded-xl border border-sibs-border">
@@ -352,7 +352,7 @@ function NHOHRDashboard({ subTab = "handoffs", onSubTabChange }) {
                           Pending Non-Major Requirements Transferring to HR Ownership:
                         </span>
                         <span className="sibs-text-micro text-sibs-muted">
-                          Due: {selectedHandoff.nonMajorDeadlineDate}
+                          Due: {formatNhoDate(selectedHandoff.nonMajorDeadlineDate)}
                         </span>
                       </div>
 
@@ -443,7 +443,7 @@ function NHOHRDashboard({ subTab = "handoffs", onSubTabChange }) {
                               Assigned Date
                             </span>
                             <span className="text-sibs-navy font-semibold block mt-0.5">
-                              {selectedHandoff.wfmAssignedAt || "—"}
+                              {formatNhoDate(selectedHandoff.wfmAssignedAt, "—")}
                             </span>
                           </div>
                         </div>
@@ -476,9 +476,8 @@ function NHOHRDashboard({ subTab = "handoffs", onSubTabChange }) {
                               Schedule Start Date
                             </span>
                             <span className="font-extrabold text-sibs-navy block mt-0.5">
-                              {selectedHandoff.qdsAssignedScheduleDate ||
-                                selectedHandoff.scheduledNhoDate ||
-                                "2026-10-12"}
+                              {formatNhoDate(selectedHandoff.qdsAssignedScheduleDate ||
+                                selectedHandoff.scheduledNhoDate || "2026-10-12")}
                             </span>
                           </div>
                           <div className="p-2.5 bg-sibs-surface rounded-lg border border-sibs-border">
@@ -610,7 +609,7 @@ function NHOHRDashboard({ subTab = "handoffs", onSubTabChange }) {
                           <div className="flex items-center gap-2 text-green-800 bg-green-50 px-4 py-2 rounded-xl border border-green-200 font-bold sibs-text-xs">
                             <CheckCircle className="w-4 h-4 text-green-600" />
                             <span>
-                              Accepted by {selectedHandoff.hrAcceptedBy} on {selectedHandoff.hrAcceptedAt}
+                              Accepted by {selectedHandoff.hrAcceptedBy} on {formatNhoDate(selectedHandoff.hrAcceptedAt)}
                             </span>
                           </div>
 
@@ -719,11 +718,11 @@ function NHOHRDashboard({ subTab = "handoffs", onSubTabChange }) {
                         </div>
 
                         <div className="sibs-text-micro text-sibs-muted flex items-center gap-3">
-                          <span>Physical NHO Cleared: {app.clearedDate || "—"}</span>
+                          <span>Physical NHO Cleared: {formatNhoDate(app.clearedDate, "—")}</span>
                           <span>•</span>
                           <span>
                             Original 14-Day Deadline:{" "}
-                            <strong className="text-sibs-navy">{doc.dueDate}</strong>
+                            <strong className="text-sibs-navy">{formatNhoDate(doc.dueDate)}</strong>
                           </span>
                           {doc.fileName && (
                             <>

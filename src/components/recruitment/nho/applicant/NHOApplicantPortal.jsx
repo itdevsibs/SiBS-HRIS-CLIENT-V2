@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { useState } from "react";
 import { useNHO } from "../NHOContext";
 import NHOSignatureModal from "./NHOSignatureModal";
@@ -109,7 +110,7 @@ function NHOApplicantPortal({ subTab = "overview", onSubTabChange }) {
                 <CheckCircle size={17} /> All requirements verified
               </div>}
             {isNonMajorOverdue && !waitingForReview && nextOverviewTask?.id === "requirements" && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 border border-red-200">
-                The additional-document deadline ({activeApplicant.nonMajorDeadlineDate}) has passed. Please submit the outstanding document and contact TA if an extension is needed.
+                The additional-document deadline ({formatNhoDate(activeApplicant.nonMajorDeadlineDate)}) has passed. Please submit the outstanding document and contact TA if an extension is needed.
               </p>}
           </div>
           <div className="space-y-4">
@@ -119,13 +120,13 @@ function NHOApplicantPortal({ subTab = "overview", onSubTabChange }) {
               <div className="mt-4 space-y-3 text-[12px]">
                 <div className="flex items-start justify-between gap-3">
                   <span className="text-sibs-muted">NHO attendance</span>
-                  <span className="text-right font-bold text-sibs-navy">{activeApplicant.attendance}<span className="block font-medium text-sibs-muted">{activeApplicant.scheduledNhoDate}</span></span>
+                  <span className="text-right font-bold text-sibs-navy">{activeApplicant.attendance}<span className="block font-medium text-sibs-muted">{formatNhoDate(activeApplicant.scheduledNhoDate)}</span></span>
                 </div>
                 <div className="h-px bg-sibs-border" />
                 <div className="flex items-start justify-between gap-3">
                   <span className="text-sibs-muted">Additional document deadline</span>
                   <span className={`text-right font-bold ${isNonMajorOverdue ? "text-red-700" : "text-sibs-navy"}`}>
-                    {activeApplicant.nonMajorDeadlineDate || "Not scheduled"}
+                    {formatNhoDate(activeApplicant.nonMajorDeadlineDate, "Not scheduled")}
                     {isNonMajorOverdue && <span className="block text-[10px]">Overdue</span>}
                   </span>
                 </div>
@@ -269,8 +270,8 @@ function NHOApplicantPortal({ subTab = "overview", onSubTabChange }) {
                   {isExpanded && <div id={`major-detail-${item.code}`} className="ml-11 mt-3 space-y-2 rounded-xl bg-sibs-surface px-4 py-3 text-[12px] leading-relaxed text-sibs-muted">
                       <p>{item.desc}</p>
                       {doc.fileSize && <p>File size: {doc.fileSize}</p>}
-                      {doc.submittedDate && <p>Submitted: {doc.submittedDate}</p>}
-                      {isVer && doc.verifiedBy && <p className="font-semibold text-green-700">Verified by {doc.verifiedBy} on {doc.verifiedDate || activeApplicant.clearedDate || "NHO session"}</p>}
+                      {doc.submittedDate && <p>Submitted: {formatNhoDate(doc.submittedDate)}</p>}
+                      {isVer && doc.verifiedBy && <p className="font-semibold text-green-700">Verified by {doc.verifiedBy} on {formatNhoDate(doc.verifiedDate || activeApplicant.clearedDate, "NHO session")}</p>}
                       {needsCorrection && doc.correctionRemarks && <p className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700 border border-red-200">Correction required: {doc.correctionRemarks}</p>}
                       {!doc.fileName && <p>No file has been submitted yet.</p>}
                     </div>}
@@ -331,8 +332,8 @@ function NHOApplicantPortal({ subTab = "overview", onSubTabChange }) {
                   {isExpanded && <div id={`agreement-detail-${doc.id}`} className="ml-11 mt-3 space-y-2 rounded-xl bg-sibs-surface px-4 py-3 text-[12px] leading-relaxed text-sibs-muted">
                       <p>{doc.description || "SiBS employment agreement"}</p>
                       {doc.submissionMethod && <p>Submission method: {doc.submissionMethod}</p>}
-                      {doc.submittedDate && <p>Submitted: {doc.submittedDate}</p>}
-                      {isVer && doc.verifiedBy && <p className="font-semibold text-green-700">Verified by {doc.verifiedBy}{doc.verifiedDate ? ` on ${doc.verifiedDate}` : ""}</p>}
+                      {doc.submittedDate && <p>Submitted: {formatNhoDate(doc.submittedDate)}</p>}
+                      {isVer && doc.verifiedBy && <p className="font-semibold text-green-700">Verified by {doc.verifiedBy}{doc.verifiedDate ? ` on ${formatNhoDate(doc.verifiedDate)}` : ""}</p>}
                       {needsCorrection && doc.correctionRemarks && <p className="rounded-lg bg-red-50 px-3 py-2 font-semibold text-red-700 border border-red-200">Correction required: {doc.correctionRemarks}</p>}
                     </div>}
                 </div>;
@@ -354,7 +355,7 @@ function NHOApplicantPortal({ subTab = "overview", onSubTabChange }) {
             <div className="text-right">
               <span className="text-[10px] text-slate-400 font-bold block uppercase">Deadline</span>
               <span className={`font-bold text-xs ${isNonMajorOverdue ? "text-red-700" : "text-sibs-navy"}`}>
-                {activeApplicant.nonMajorDeadlineDate || "Not Started"}{isNonMajorOverdue ? " \xB7 Overdue" : ""}
+                {formatNhoDate(activeApplicant.nonMajorDeadlineDate, "Not Started")}{isNonMajorOverdue ? " \xB7 Overdue" : ""}
               </span>
             </div>
           </div>
@@ -524,7 +525,7 @@ function NHOApplicantPortal({ subTab = "overview", onSubTabChange }) {
               <span className="font-bold text-sibs-navy text-xs block">Simulation Parameters</span>
               <div className="text-slate-600">Registered Email: <span className="font-semibold text-slate-800">{activeApplicant.email}</span></div>
               <div className="text-slate-600">Token: <span className="font-mono font-bold text-slate-800">{activeApplicant.passwordRetrievalToken || "None"}</span></div>
-              <div className="text-slate-600">Expires: <span className="font-medium text-slate-800">{activeApplicant.retrievalLinkExpiresAt || "\u2014"}</span></div>
+              <div className="text-slate-600">Expires: <span className="font-medium text-slate-800">{formatNhoDate(activeApplicant.retrievalLinkExpiresAt, "\u2014")}</span></div>
               <div className="text-slate-600">Link Used: <strong className={activeApplicant.retrievalLinkUsed ? "text-amber-700" : "text-green-700"}>{activeApplicant.retrievalLinkUsed ? "Yes (Consumed)" : "No (Available)"}</strong></div>
               <div className="text-slate-600">Link Expired: <strong className={activeApplicant.retrievalLinkExpired ? "text-red-700" : "text-green-700"}>{activeApplicant.retrievalLinkExpired ? "Yes" : "No"}</strong></div>
               <div className="text-slate-600">Recoveries: <strong>{activeApplicant.retrievalRecoveryCount || 0}</strong></div>
@@ -539,7 +540,7 @@ function NHOApplicantPortal({ subTab = "overview", onSubTabChange }) {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
               <div>Status: <strong>{activeApplicant.tempAccessStatus}</strong></div>
               <div>Password Changed: <strong>{activeApplicant.hasChangedPassword ? "Yes" : "No (Mandatory)"}</strong></div>
-              <div>First Regular Login: <strong>{activeApplicant.firstRegularHrisLoginAt || "None"}</strong></div>
+              <div>First Regular Login: <strong>{formatNhoDate(activeApplicant.firstRegularHrisLoginAt, "None")}</strong></div>
               <div>Kronos ID: <strong>{activeApplicant.officialKronosId || "Pending IT Provisioning"}</strong></div>
             </div>
           </div>

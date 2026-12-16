@@ -725,7 +725,7 @@ async function loadSiBSLogoDataUrl() {
   });
 }
 
-export async function downloadCsrFitAssessmentPdf(data) {
+async function prepareCsrFitAssessmentPdf(data) {
   // Existing project dependency; load only when an authorized HR user exports.
   const [{ jsPDF }, logoDataUrl, fontData] = await Promise.all([
     import('jspdf'),
@@ -734,6 +734,16 @@ export async function downloadCsrFitAssessmentPdf(data) {
   ]);
   const doc = buildCsrFitPdfDocument(data, jsPDF, { logoDataUrl, fontData });
   const filename = `SiBS-CSR-Fit-${safeName(data.candidate?.name)}-${safeName(data.attemptId)}.pdf`;
+  return { doc, filename };
+}
+
+export async function createCsrFitAssessmentPdfFile(data) {
+  const { doc, filename } = await prepareCsrFitAssessmentPdf(data);
+  return new File([doc.output('blob')], filename, { type: 'application/pdf' });
+}
+
+export async function downloadCsrFitAssessmentPdf(data) {
+  const { doc, filename } = await prepareCsrFitAssessmentPdf(data);
   doc.save(filename);
   return filename;
 }

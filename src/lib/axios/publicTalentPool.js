@@ -350,7 +350,9 @@ export async function getTalentPoolFormOptions() {
 
 export async function getTalentPoolOpenPositions() {
   try {
-    const res = await publicApi.get("/api/talent-pool/open-positions");
+    const res = await publicApi.get("/api/talent-pool/open-positions", {
+      params: { _fresh: Date.now() },
+    });
 
     return res.data;
   } catch (err) {

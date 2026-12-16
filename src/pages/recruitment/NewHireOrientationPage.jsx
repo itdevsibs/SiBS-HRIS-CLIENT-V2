@@ -4,13 +4,15 @@ import Header from "@/components/layout/Header";
 import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import { NHOContext, NHOProvider } from "@/components/recruitment/nho/NHOContext";
 import NHORoleHeader from "@/components/recruitment/nho/NHORoleHeader";
+import NHOLiveApplicantPortal from "@/components/recruitment/nho/applicant/NHOLiveApplicantPortal";
 import NHOTADashboard from "@/components/recruitment/nho/ta/NHOTADashboard";
 import NHOAttendanceView from "@/components/recruitment/nho/ta/NHOAttendanceView";
 import NHOHandoffsView from "@/components/recruitment/nho/ta/NHOHandoffsView";
 import { useHrisModuleNavigation } from "@/lib/utils/journey/hrisRoleAdapter";
 import api from "@/lib/axios/api-template";
+import { loadOrientationResults } from "@/lib/axios/nhoOrientation";
 import { socket } from "@/lib/axios/socket";
-import { formatDate, formatSystemDateTime } from "@/lib/axios/dateFormatter";
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { useCandidatePipeline } from "@/services/context/CandidatePipelineContext";
 
 const OriginalNHO = React.lazy(() => import("@/components/recruitment/nho/NHOMainModule"));
@@ -18,7 +20,14 @@ const CandidatePipelineModal = React.lazy(() => import("@/components/modals/cand
 const DropOffModal = React.lazy(() => import("@/components/modals/candidatePipeline/DropOffModal"));
 const clean = (value) => String(value ?? "").trim();
 const rowId = (candidate) => clean(candidate?.dbId || candidate?.id);
-const isForNho = (candidate) => clean(candidate?.currentStage || candidate?.stage).toLowerCase() === "for nho";
+const NHO_COHORT_STAGES = new Set([
+  "for nho",
+  "for onboarding - incomplete requirements",
+  "incomplete requirements",
+  "for onboarding incomplete requirements",
+  "for_onboarding_incomplete_requirements",
+]);
+const isInNhoCohort = (candidate) => NHO_COHORT_STAGES.has(clean(candidate?.currentStage || candidate?.stage).toLowerCase());
 
 function manilaDate(value) {
   const input = clean(value);
@@ -42,7 +51,7 @@ function getSchedule(candidate) {
   const pendingReschedule = ["pending", "pending approval", "for review"].includes(reschedule.toLowerCase());
   return {
     date,
-    dateLabel: date ? (/^\d{2}:\d{2}(:\d{2})?$/.test(time) ? formatSystemDateTime(`${date} ${time}`) : formatDate(date)) : "Not scheduled",
+    dateLabel: date ? (/^\d{2}:\d{2}(:\d{2})?$/.test(time) ? formatNhoDate(`${date} ${time}`) : formatNhoDate(date)) : "Not scheduled",
     response: pendingReschedule ? "Reschedule awaiting approval" : response || "Not recorded",
     confirmed: Boolean(date) && !pendingReschedule && (
       ["accepted", "confirmed"].includes(responseKey) ||
@@ -52,28 +61,39 @@ function getSchedule(candidate) {
   };
 }
 
+function normalizeUploadProgress(progress) {
+  if (!progress || !Number.isInteger(progress.completed) || !Number.isInteger(progress.total) ||
+      progress.total <= 0 || progress.completed < 0 || progress.completed > progress.total) return null;
+  return progress;
+}
+
 function toLiveApplicant(candidate) {
     const schedule = getSchedule(candidate);
     return {
       id: rowId(candidate),
       fullName: clean(candidate.name || candidate.candidateName) || "—",
-      applicantNumber: clean(candidate.candidateApplicationId || candidate.candidateId) || "—",
+      applicantNumber: clean(candidate.candidateId || candidate.candidateApplicationId) || "—",
       position: clean(candidate.roleTitle) || "—",
       account: clean(candidate.account) || "—",
       cluster: "",
       scheduleLabel: schedule.dateLabel,
       scheduleResponse: schedule.response,
+      pipelineStage: clean(candidate.currentStage || candidate.stage).toLowerCase() === "for nho" ? "For NHO" : "Incomplete Requirements",
       scheduledNhoDate: manilaDate(schedule.date),
       invitationSentDate: manilaDate(candidate.nhoSchedule?.emailSentAt || candidate.nhoSchedule?.sentAt),
-      majorUploadProgress: schedule.majorProgress || null,
+      majorUploadProgress: normalizeUploadProgress(schedule.majorProgress),
+      overallUploadProgress: normalizeUploadProgress(candidate.nhoUploadProgress),
+      majorRequirements: Array.isArray(candidate.majorNhoRequirements) ? candidate.majorNhoRequirements : [],
       // Never convert an uploaded file, accepted schedule, or missing source to a verified milestone.
       attendance: "Not verified", documents: [], physicalClearance: "Not verified",
-      orientationStatus: "Not verified", itEndorsed: false, itRequestStatus: "Not verified",
+      orientationStatus: candidate.orientationResult?.status === "Passed" ? "Completed" : candidate.orientationResult?.status || (candidate.orientationResultsAvailable ? "Not Started" : "Not verified"),
+      orientationQuizScore: candidate.orientationResult?.score, orientationQuizTotal: candidate.orientationResult?.total, orientationQuizPercentage: candidate.orientationResult?.percentage,
+      orientationResult: candidate.orientationResult, itEndorsed: false, itRequestStatus: "Not verified",
       handoffStatus: "Not Ready", officialKronosId: "",
     };
 }
 
-// Read the exact stage with full pagination. Reject a partial/changed cohort instead
+// Read both active NHO stages with full pagination. Reject a partial/changed cohort instead
 // of silently reporting an incomplete count. The next refresh reconciles mutations.
 async function fetchNhoCandidates(signal) {
   const rows = new Map();
@@ -96,7 +116,7 @@ async function fetchNhoCandidates(signal) {
     totalPages = pagination.totalPages;
     for (const candidate of result.data) {
       const id = rowId(candidate);
-      if (!/^\d+$/.test(id) || !isForNho(candidate) || rows.has(id)) {
+      if (!/^\d+$/.test(id) || !isInNhoCohort(candidate) || rows.has(id)) {
         throw new Error("NHO candidate coverage changed during retrieval. Please refresh.");
       }
       rows.set(id, candidate);
@@ -149,8 +169,11 @@ export default function NewHireOrientationPage() {
       controller = new AbortController();
       setLoading(true);
       try {
-        const result = await fetchNhoCandidates(controller.signal);
-        if (!disposed) { setRows(result); setError(""); }
+        const [result, orientationResults] = await Promise.all([
+          fetchNhoCandidates(controller.signal),
+          loadOrientationResults(controller.signal).catch(() => null),
+        ]);
+        if (!disposed) { setRows(result.map(row => ({...row, orientationResultsAvailable: orientationResults !== null, orientationResult: orientationResults ? orientationResults[rowId(row)] || null : undefined}))); setError(""); }
       } catch (err) {
         if (!disposed) {
           const status = err?.response?.status;
@@ -177,6 +200,7 @@ export default function NewHireOrientationPage() {
     window.addEventListener("ta-pipeline-candidates-updated", scheduleRefresh);
     window.addEventListener("ta-talent-pool-updated", scheduleRefresh);
     window.addEventListener("focus", scheduleRefresh);
+    window.addEventListener("nho-orientation-results-updated", scheduleRefresh);
     document.addEventListener("visibilitychange", scheduleRefresh);
     const pollId = window.setInterval(scheduleRefresh, 15000);
     return () => {
@@ -190,6 +214,7 @@ export default function NewHireOrientationPage() {
       window.removeEventListener("ta-pipeline-candidates-updated", scheduleRefresh);
       window.removeEventListener("ta-talent-pool-updated", scheduleRefresh);
       window.removeEventListener("focus", scheduleRefresh);
+      window.removeEventListener("nho-orientation-results-updated", scheduleRefresh);
       document.removeEventListener("visibilitychange", scheduleRefresh);
       setSelectedCandidate(null);
       setDropOffCandidate(null);
@@ -197,7 +222,7 @@ export default function NewHireOrientationPage() {
   }, [sessionKey, setSelectedCandidate, setDropOffCandidate]);
 
   const openRecord = useCallback((candidate) => {
-    if (!isForNho(candidate) || !/^\d+$/.test(rowId(candidate))) return;
+    if (!isInNhoCohort(candidate) || !/^\d+$/.test(rowId(candidate))) return;
     setLinkMessage("");
     setOpenedId(rowId(candidate));
     setSelectedCandidate(candidate);
@@ -209,7 +234,7 @@ export default function NewHireOrientationPage() {
     consumedLink.current = id;
     const candidate = rows.find((row) => rowId(row) === id);
     if (candidate) openRecord(candidate);
-    else setLinkMessage("The linked candidate is no longer in For NHO, or is unavailable in the verified cohort.");
+    else setLinkMessage("The linked candidate is no longer in the active NHO cohort, or is unavailable.");
   }, [location.search, rows, openRecord]);
 
   const closeRecord = () => {
@@ -224,12 +249,17 @@ export default function NewHireOrientationPage() {
     }
     void refreshRef.current?.();
   };
+  useEffect(() => {
+    if (role === "Applicant" && !error && rows?.length === 1 && !selectedApplicantId) {
+      setSelectedApplicantId(rowId(rows[0]));
+    }
+  }, [role, rows, error, selectedApplicantId]);
   const applicants = useMemo(() => (error ? [] : (rows || [])).map(toLiveApplicant), [rows, error]);
   const manilaToday = manilaDate(new Date().toISOString());
   const activeTab = tabs[role] || "dashboard";
   const sections = {
     TA: { dashboard: ["NHO Management", "Manage New Hire Orientation schedules, candidate progress, attendance, document clearance, and handoffs."], attendance: ["NHO Attendance (Today)", "Review candidates scheduled for today's NHO."], handoffs: ["NHO Handoffs", "Track completed IT requests and downstream handoff packages."] },
-    Applicant: { overview: ["My NHO Overview"], majors: ["Major Requirements"], orientation: ["SiBS Orientation"], agreements: ["Essential Agreements"], requirements: ["Non-Major Requirements"], profile: ["Personal Information"], "login-sim": ["Temporary Access Demo"] },
+    Applicant: { overview: ["My NHO Overview", "Review the selected candidate’s live NHO schedule and requirement progress."], majors: ["Major Requirements", "Track the four mandatory pre-employment documents."], orientation: ["SiBS Orientation", "Review the published orientation deck and recorded candidate quiz results."], agreements: ["Essential Agreements", "Review the required employment agreements and their verification availability."], requirements: ["Non-Major Requirements", "Track additional documents and previous employment requirements."], profile: ["Personal Information", "Review information from the linked Candidate Pipeline record."], "login-sim": ["Temporary Access Demo", "Review the isolated temporary-access workflow."] },
     IT: { queue: ["ID Creation Requests"], details: ["Request Details & Editing"], provisioning: ["Manual Kronos Provisioning"] },
     WFM: { queue: ["Production Seating Queue"], assignment: ["Seat Assignment Form"] },
     HR: { handoffs: ["NHO Handoffs"], review: ["Handoff Review & Acceptance"], "pending-reqs": ["Pending Requirements (14-Day)"] },
@@ -270,11 +300,12 @@ export default function NewHireOrientationPage() {
             {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error} <button type="button" className="underline font-bold" onClick={() => void refreshRef.current?.()}>Retry</button></div>}
             {linkMessage && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{linkMessage}</p>}
             {loading && rows === null && <SiBSDataLoader variant="inline" title="Loading live For NHO candidates…" />}
-            {rows !== null && !error && <div className="rounded-xl border border-sibs-border bg-white px-4 py-2 text-xs text-sibs-muted">Live For NHO candidate records · Attendance, physical clearance, orientation, agreements, IT and HR approvals are not connected to a verified persistent source. Uploaded documents are not automatically cleared. <button type="button" className="font-bold text-sibs-orange underline" onClick={openPreview}>Original workflow preview</button></div>}
-            {role === "TA" && activeTab === "dashboard" && <NHOTADashboard onOpenDetails={openApplicant} />}
-            {role === "TA" && activeTab === "attendance" && <NHOAttendanceView onOpenDetails={openApplicant} />}
+            {rows !== null && !error && <div className="rounded-xl border border-sibs-border bg-white px-4 py-2 text-xs text-sibs-muted">Live NHO records · Upload progress is based on recorded requirement categories. Orientation quiz results are retrieved separately when available. Attendance, physical document clearance, agreements, IT and HR handoffs are not yet connected to live verification. Uploaded documents are not automatically cleared. <button type="button" className="font-bold text-sibs-orange underline" onClick={openPreview}>Original workflow preview</button></div>}
+            {role === "TA" && activeTab === "dashboard" && <NHOTADashboard onOpenDetails={openApplicant} onOpenAttendanceModal={() => {}} onOpenEndorsement={() => {}} />}
+            {role === "TA" && activeTab === "attendance" && <NHOAttendanceView onOpenDetails={openApplicant} onOpenAttendanceModal={() => {}} />}
             {((role === "TA" && activeTab === "handoffs") || (role === "HR" && activeTab === "handoffs")) && <NHOHandoffsView onOpenApplicantDetails={openApplicant} />}
-            {role !== "TA" && !(role === "HR" && activeTab === "handoffs") && <section className="rounded-2xl border border-sibs-border bg-white p-5 shadow-xs space-y-2"><h2 className="sibs-card-title">{title}</h2><p className="sibs-card-subtitle">This portal's live workflow is not connected yet. No sample information is associated with actual candidates.</p><button type="button" className="sibs-btn-secondary px-3 py-2" disabled={!rows || Boolean(error)} onClick={openPreview}>Open original workflow preview</button></section>}
+            {role === "Applicant" && <NHOLiveApplicantPortal candidates={error ? [] : (rows || [])} selectedId={selectedApplicantId} onSelect={setSelectedApplicantId} tab={activeTab} onTabChange={(tab) => setTabs((prev) => ({ ...prev, Applicant: tab }))} onReviewCandidate={openRecord} onOpenPreview={openPreview} loading={loading} error={error} />}
+            {role !== "TA" && role !== "Applicant" && !(role === "HR" && activeTab === "handoffs") && <section className="rounded-2xl border border-sibs-border bg-white p-5 shadow-xs space-y-2"><h2 className="sibs-card-title">{title}</h2><p className="sibs-card-subtitle">This portal's live workflow is not connected yet. No sample information is associated with actual candidates.</p><button type="button" className="sibs-btn-secondary px-3 py-2" disabled={!rows || Boolean(error)} onClick={openPreview}>Open original workflow preview</button></section>}
           </NHOContext.Provider>}
         </div>
       </main>

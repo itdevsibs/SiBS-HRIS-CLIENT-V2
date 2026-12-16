@@ -5,8 +5,8 @@ import { getStatusClass } from "../../../lib/utils/offers/offerHelpers";
 import {
   getLatestNegotiationSummary,
   getOfferEvaluationScores,
-  hasOfferApproverSignature,
 } from "../../../lib/utils/offers/offerEvaluationHistory";
+import useOfferApprovalDocument from "../../../hooks/offers/useOfferApprovalDocument";
 import { useOffers } from "../../../services/context/OffersContext";
 
 export default function OfferMobileCards({
@@ -18,10 +18,13 @@ export default function OfferMobileCards({
     filteredOffers = [],
     setSelectedOffer,
     handleApproval,
+    openStatusModal,
     canCurrentUserApproveOffer,
     getOfferApprovalStatus,
     getOfferDisplayStatus,
   } = useOffers();
+
+  const { openApprovalDocument, openingApprovalDocument } = useOfferApprovalDocument(openStatusModal);
 
   const displayedOffers = Array.isArray(offersOverride)
     ? offersOverride
@@ -216,22 +219,22 @@ export default function OfferMobileCards({
                   >
                     <button
                       type="button"
+                      disabled={openingApprovalDocument}
                       onClick={() => handleApproval?.(offer, "Rejected")}
                       className="inline-flex h-8 items-center gap-1 rounded-[10px] border border-red-200 bg-red-50 px-2.5 text-[10px] font-extrabold text-red-600 transition hover:bg-red-100 active:scale-95"
                     >
                       <X size={13} />
                       Decline
                     </button>
-                    {hasOfferApproverSignature(offer) ? (
                       <button
                         type="button"
-                        onClick={() => handleApproval?.(offer, "Approved")}
+                        disabled={openingApprovalDocument}
+                        onClick={() => openApprovalDocument(offer)}
                         className="inline-flex h-8 items-center gap-1 rounded-[10px] bg-sibs-navy px-2.5 text-[10px] font-extrabold text-white transition hover:bg-sibs-navy-light active:scale-95"
                       >
                         <Check size={13} />
-                        Approve
+                        {openingApprovalDocument ? "Opening..." : "Approve"}
                       </button>
-                    ) : null}
                   </div>
                 ) : null}
               </div>

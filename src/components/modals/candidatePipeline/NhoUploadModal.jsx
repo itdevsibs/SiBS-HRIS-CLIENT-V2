@@ -1,9 +1,10 @@
-import { formatHrisDateTimeLocalized } from "@/lib/axios/dateFormatter";
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Eye,
-  ExternalLink,
+  Download,
+  ChevronRight,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -14,6 +15,8 @@ import {
 
 import api from "../../../lib/axios/api-template";
 import StatusModal from "../StatusModal";
+import SelectDropdown from "@/components/ui/SelectDropdown";
+import { renderNhoSpreadsheetPreview } from "./nhoSpreadsheetPreview";
 
 import CandidateModalSummary from "../../recruitment/candidatePipeline/CandidateModalSummary";
 import CandidatePipelineModalShell, {
@@ -182,19 +185,7 @@ function formatFileSize(size = 0) {
 }
 
 function formatUploadedDate(value = "") {
-  if (!value) return "—";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return String(value);
-
-  return formatHrisDateTimeLocalized(date, "en-PH", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatNhoDate(value);
 }
 
 function getFileIcon(fileName = "") {
@@ -229,7 +220,7 @@ function getResolvedFileUrl(fileUrl = "") {
     return value;
   }
 
-  const apiBaseUrl = cleanText(import.meta.env.VITE_API_URL).replace(/\/+$/, "");
+  const apiBaseUrl = cleanText(api.defaults?.baseURL || import.meta.env.VITE_API_URL).replace(/\/+$/, "").replace(/\/api$/, "");
 
   if (value.startsWith("/api/") && apiBaseUrl) {
     return `${apiBaseUrl}${value}`;
@@ -523,7 +514,6 @@ function RequirementCard({
   disabled = false,
   onUpload,
   onSelect,
-  onRemove,
   onValidationError,
 }) {
   const inputRef = useRef(null);
@@ -598,12 +588,15 @@ function RequirementCard({
 
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-start justify-between gap-2">
-            <p
-              title={requirement}
-              className="truncate text-sm font-extrabold text-sibs-navy"
-            >
-              {requirement}
-            </p>
+            {hasFiles ? (
+              <button type="button" disabled={disabled} title={requirement}
+                onClick={() => onSelect(uploadedFiles[0])}
+                className="min-w-0 truncate text-left text-sm font-extrabold text-sibs-navy hover:underline disabled:opacity-70">
+                {requirement}
+              </button>
+            ) : (
+              <p title={requirement} className="min-w-0 truncate text-sm font-extrabold text-sibs-navy">{requirement}</p>
+            )}
 
             <div className="flex shrink-0 items-center gap-2">
               {major && (
@@ -634,6 +627,7 @@ function RequirementCard({
                       type="button"
                       disabled={disabled}
                       onClick={() => onSelect(uploadedFile)}
+                      title={`File actions: ${uploadedFile.fileName || "Uploaded file"}`}
                       className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-70"
                     >
                       <FileIcon size={17} className="shrink-0 text-emerald-700" />
@@ -647,17 +641,10 @@ function RequirementCard({
                           {formatFileSize(uploadedFile.fileSize)}
                         </span>
                       </span>
+                      <ChevronRight size={16} className="shrink-0 text-emerald-700" />
                     </button>
 
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onRemove(uploadedFile)}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-red-100 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:opacity-60"
-                      title="Remove this file"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+
                   </div>
                 );
               })}
@@ -700,40 +687,217 @@ function RequirementCard({
   );
 }
 
-function FilePreviewPanel({ file }) {
+async function getNhoFileBlob(rawFile, resolvedFileUrl, signal) {
+  if (isRawBrowserFile(rawFile)) return rawFile;
+  if (!resolvedFileUrl) throw new Error("No file is available.");
+  let blob;
+  if (/^(data:|blob:)/i.test(resolvedFileUrl)) {
+    const response = await fetch(resolvedFileUrl, { signal });
+    if (!response.ok) throw new Error("Unable to retrieve the file.");
+    blob = await response.blob();
+  } else {
+    const response = await api.get(resolvedFileUrl, {
+      withCredentials: true,
+      responseType: "blob",
+      signal,
+    });
+    blob = response.data;
+  }
+  if (!(blob instanceof Blob) || !blob.size ||
+      /^(application\/(?:[^;]+\+)?json|text\/html)(?:;|$)/i.test(blob.type)) {
+    throw new Error("The server did not return a valid document.");
+  }
+  return blob;
+}
+
+async function renderNhoWordPreview(blob) {
+  const [{ renderAsync }, { default: DOMPurify }] = await Promise.all([
+    import("docx-preview"),
+    import("dompurify"),
+  ]);
+  const content = document.createElement("div");
+  const styles = document.createElement("div");
+  await renderAsync(blob, content, styles, {
+    className: "nho-word",
+    inWrapper: true,
+    useBase64URL: true,
+    renderAltChunks: false,
+    renderComments: false,
+    ignoreLastRenderedPageBreak: false,
+  });
+
+  // Do not inject uploaded document HTML into the HRIS application DOM.
+  // Word content is sanitized and isolated in a scriptless, network-blocked iframe.
+  const safeMarkup = DOMPurify.sanitize(content.innerHTML, {
+    FORBID_TAGS: ["style", "script", "iframe", "object", "embed", "form", "base", "link", "meta"],
+    FORBID_ATTR: ["href", "srcset", "action", "formaction", "target"],
+  });
+  const css = Array.from(styles.querySelectorAll("style"), (node) => node.textContent || "")
+    .join("\n").replace(/<\/style/gi, "<\\/style");
+
+  return `<!doctype html><html><head><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>${css}
+      html,body{margin:0;background:#eef2f6;}
+      .nho-word-wrapper{padding:8px!important;background:#eef2f6!important;align-items:center!important;}
+      .nho-word-wrapper>section.nho-word{max-width:100%!important;box-sizing:border-box;overflow-wrap:anywhere;}
+      @media(max-width:720px){
+        .nho-word-wrapper>section.nho-word{width:100%!important;min-height:0!important;padding:7%!important;}
+        .nho-word-wrapper table{max-width:100%!important;}
+        .nho-word-wrapper img{max-width:100%!important;height:auto!important;}
+      }
+    </style></head><body>${safeMarkup}</body></html>`;
+}
+
+function FilePreviewPanel({ file, disabled = false, onRemove, mode, onModeChange, readOnly = false, fileSelector = null }) {
+  const [downloading, setDownloading] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const blobRef = useRef(null);
+  const rawFile = file?.rawFile;
+  const resolvedFileUrl = getResolvedFileUrl(file?.fileUrl);
+  const fileName = file?.fileName || "";
+  const fileType = file?.fileType || "";
+  const hasLocalFile = isRawBrowserFile(rawFile);
+  const canAccess = Boolean(hasLocalFile || resolvedFileUrl);
+  const isImage = /^image\/(jpeg|png|gif|webp)$/i.test(fileType) ||
+    /\.(jpg|jpeg|png|gif|webp)$/i.test(fileName);
+  const isPdf = fileType === "application/pdf" || /\.pdf$/i.test(fileName);
+  const isDocx = fileType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    /\.docx$/i.test(fileName);
+  const isXlsx = /\.xlsx$/i.test(fileName) ||
+    fileType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const kind = isImage ? "image" : isPdf ? "pdf" : isDocx ? "docx" : isXlsx ? "xlsx" : "";
+  // Keep the dialog mounted while the selected file changes. Tag asynchronous
+  // preview results so the previous file cannot render under the new filename.
+  const previewSource = useMemo(
+    () => ({ rawFile, resolvedFileUrl, kind, canAccess, fileName }),
+    [rawFile, resolvedFileUrl, kind, canAccess, fileName]
+  );
+  const currentPreview = preview?.source === previewSource ? preview : {
+    kind, url: "", html: "", error: "", loading: Boolean(kind && canAccess),
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    let objectUrl = "";
+    blobRef.current = null;
+    setSheetIndex(0);
+    setActionError("");
+    setPreview({ source: previewSource, kind, url: "", html: "", error: "", loading: Boolean(kind && canAccess) });
+    if (kind && canAccess) {
+      (async () => {
+        try {
+          const blob = await getNhoFileBlob(rawFile, resolvedFileUrl, controller.signal);
+          if (!active) return;
+          blobRef.current = { source: previewSource, blob };
+          if (kind === "docx") {
+            const html = await renderNhoWordPreview(blob);
+            if (active) setPreview({ source: previewSource, kind, html, url: "", error: "", loading: false });
+          } else if (kind === "xlsx") {
+            const sheets = await renderNhoSpreadsheetPreview(blob);
+            if (active) setPreview({ source: previewSource, kind, sheets, url: "", html: "", error: "", loading: false });
+          } else {
+            // Some stored files are served as application/octet-stream.
+            const mime = kind === "pdf" ? "application/pdf" :
+              (/^image\//i.test(blob.type) ? blob.type :
+                /\.png$/i.test(fileName) ? "image/png" :
+                /\.gif$/i.test(fileName) ? "image/gif" :
+                /\.webp$/i.test(fileName) ? "image/webp" : "image/jpeg");
+            objectUrl = URL.createObjectURL(blob.slice(0, blob.size, mime));
+            if (active) setPreview({ source: previewSource, kind, url: objectUrl, html: "", error: "", loading: false });
+          }
+        } catch (error) {
+          if (active) setPreview({ source: previewSource, kind, url: "", html: "", loading: false,
+            error: getApiErrorMessage(error, "Unable to display the file. You can still try downloading it.") });
+        }
+      })();
+    }
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [previewSource]);
+
   if (!file) {
     return (
       <div className="flex min-h-[320px] flex-col items-center justify-center rounded-[10px] border border-dashed border-sibs-border bg-sibs-surface p-6 text-center">
         <div className="flex h-14 w-14 items-center justify-center rounded-[10px] border border-sibs-border bg-white text-sibs-navy shadow-sm">
           <FileText size={27} />
         </div>
-
-        <p className="mt-4 text-base font-extrabold text-sibs-navy">
-          No file selected
-        </p>
-
-        <p className="mt-2 max-w-xs text-sm font-semibold leading-6 text-sibs-muted">
-          Select an uploaded file from the list to preview its details here.
-        </p>
+        <p className="mt-4 text-base font-extrabold text-sibs-navy">No file selected</p>
+        <p className="mt-2 max-w-xs text-sm font-semibold leading-6 text-sibs-muted">Select an uploaded file to view its preview and actions.</p>
       </div>
     );
   }
 
-  const FileIcon = getFileIcon(file.fileName);
-  const resolvedFileUrl = getResolvedFileUrl(file.fileUrl);
+  const FileIcon = getFileIcon(fileName);
+  async function downloadFile() {
+    if (!canAccess || disabled || downloading) return;
+    setActionError("");
+    setDownloading(true);
+    try {
+      const blob = blobRef.current?.source === previewSource
+        ? blobRef.current.blob
+        : await getNhoFileBlob(rawFile, resolvedFileUrl);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName || file.savedFileName || "document";
+      document.body.appendChild(link);
+      try { link.click(); } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (error) {
+      setActionError(getApiErrorMessage(error, "Unable to download the file. Please try again."));
+    } finally {
+      setDownloading(false);
+    }
+  }
 
-  const isImageByType = String(file.fileType || "").startsWith("image/");
-  const isImageByName = /\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(
-    file.fileName || "",
-  );
+  function renderPreview(large = false) {
+    if (currentPreview.loading) return <div role="status" className="flex min-h-32 items-center justify-center gap-2 text-xs font-bold text-sibs-muted"><Loader2 size={18} className="animate-spin" /> Loading preview...</div>;
+    if (currentPreview.error) return <p role="alert" className="p-3 text-xs font-semibold text-red-700">{currentPreview.error}</p>;
+    if (currentPreview.kind === "image" && currentPreview.url) return <img src={currentPreview.url} alt={fileName} className={`${large ? "max-h-[65dvh]" : "max-h-[420px]"} w-full object-contain`} onError={() => setPreview((previous) => previous?.source === previewSource ? ({ ...previous, error: "This image could not be displayed. Try downloading the file." }) : previous)} />;
+    if (currentPreview.kind === "pdf" && currentPreview.url) return <iframe src={currentPreview.url} title={`${fileName} – PDF preview`} className={`${large ? "h-[65dvh]" : "h-[420px]"} w-full rounded-lg border border-sibs-border`} />;
+    if (currentPreview.kind === "docx" && currentPreview.html) return <iframe sandbox="" srcDoc={currentPreview.html} title={`${fileName} – Word document preview`} className={`${large ? "h-[65dvh]" : "h-[420px]"} w-full rounded-lg border border-sibs-border`} />;
+    if (currentPreview.kind === "xlsx" && currentPreview.sheets?.length) {
+      const selectedSheet = currentPreview.sheets[sheetIndex] || currentPreview.sheets[0];
+      return <div className="min-w-0 space-y-2">
+        <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-700">
+          <FileSpreadsheet size={17} className="shrink-0" /> Excel Workbook
+        </div>
+        <div className="block space-y-1 text-xs font-bold text-sibs-muted">
+          Worksheet
+          <SelectDropdown
+            label="Worksheet"
+            hideLabel
+            value={String(sheetIndex)}
+            options={currentPreview.sheets.map((sheet, index) => ({ value: index, label: sheet.name }))}
+            onChange={(value) => setSheetIndex(Number(value))}
+            clearable={false}
+            placeholder="Worksheet"
+          />
+        </div>
+        <iframe sandbox="" srcDoc={selectedSheet.html}
+          title={`${fileName} – ${selectedSheet.name} – Excel preview`}
+          className={`${large ? "h-[65dvh]" : "h-[420px]"} w-full rounded-lg border border-sibs-border`} />
+        <p className="text-[11px] font-semibold text-sibs-muted">Read-only spreadsheet preview. Use Download File for the original workbook.</p>
+      </div>;
+    }
+    return <p className="p-3 text-xs font-semibold leading-5 text-sibs-muted">{canAccess ? "A visual preview is not available for this file type. Download the original file to open it." : "The file is unavailable for preview."}</p>;
+  }
 
-  const isImage =
-    resolvedFileUrl &&
-    (isImageByType || isImageByName) &&
-    !String(resolvedFileUrl).startsWith("blob:");
+  const closeActions = () => { if (!downloading) onModeChange(null); };
 
   return (
-    <div className="rounded-[10px] border border-sibs-border bg-sibs-surface p-5">
+    <>
+    {!readOnly && <div className="rounded-[10px] border border-sibs-border bg-sibs-surface p-5">
       <div className="flex items-start gap-3">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-white text-sibs-navy shadow-sm">
           <FileIcon size={24} />
@@ -803,31 +967,123 @@ function FilePreviewPanel({ file }) {
         )}
       </div>
 
-      {isImage && (
-        <div className="mt-5 overflow-hidden rounded-[10px] border border-sibs-border bg-white">
-          <img
-            src={resolvedFileUrl}
-            alt={file.fileName}
-            className="max-h-[280px] w-full object-contain"
-          />
-        </div>
-      )}
 
-      {resolvedFileUrl && (
-        <a
-          href={resolvedFileUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-5 inline-flex h-8.5 2xl:h-10 w-full items-center justify-center rounded-[10px] bg-sibs-navy px-3.5 2xl:px-4 sibs-text-xs font-extrabold text-white transition hover:opacity-90"
-        >
-          Open File
-        </a>
-      )}
-    </div>
+      <div className="mt-4 rounded-[10px] border border-sibs-border bg-white p-3" aria-label="File preview">
+        {renderPreview()}
+      </div>
+      <button type="button" disabled={disabled} onClick={() => { setActionError(""); onModeChange("actions"); }}
+        className="mt-3 flex min-h-9 w-full items-center justify-center gap-2 rounded-[10px] border border-sibs-border bg-white px-3 py-2 text-xs font-extrabold text-sibs-navy hover:bg-sky-50 disabled:opacity-50">
+        <FileText size={15} /> File Actions
+      </button>
+    </div>}
+    <StatusModal
+      key={mode || "closed"}
+      open={mode === "view" || (!readOnly && mode === "actions")}
+      type="info"
+      icon={mode === "view" ? Eye : FileIcon}
+      title={mode === "view" ? "View File" : "File Actions"}
+      subtitle="Pre-Employment Requirements"
+      message={fileName || "Uploaded file"}
+      maxWidth={mode === "view" ? "max-w-4xl" : "max-w-sm"}
+      onClose={closeActions}
+      closeOnEscape
+      lockScroll={false}
+    >
+      {!readOnly && mode === "actions" ? (
+        <div className="mt-4 space-y-2">
+          <button type="button" disabled={disabled || !canAccess || downloading}
+            onClick={() => { setActionError(""); onModeChange("view"); }}
+            className="flex min-h-11 w-full items-center gap-3 rounded-[10px] bg-sibs-navy px-4 py-2 text-sm font-extrabold text-white hover:opacity-90 disabled:opacity-50">
+            <Eye size={18} /> View File
+          </button>
+          <button type="button" disabled={disabled || !canAccess || downloading}
+            onClick={downloadFile}
+            className="flex min-h-11 w-full items-center gap-3 rounded-[10px] border border-sibs-border bg-white px-4 py-2 text-sm font-extrabold text-sibs-navy hover:bg-sky-50 disabled:opacity-50">
+            {downloading ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
+            {downloading ? "Downloading..." : "Download File"}
+          </button>
+          <button type="button" disabled={disabled || downloading}
+            onClick={() => { onModeChange(null); onRemove?.(file); }}
+            className="flex min-h-11 w-full items-center gap-3 rounded-[10px] border border-red-200 bg-white px-4 py-2 text-sm font-extrabold text-red-600 hover:bg-red-50 disabled:opacity-50">
+            <Trash2 size={18} /> Delete File
+          </button>
+        </div>
+      ) : mode === "view" ? (
+        <div className="mt-4 space-y-3">
+          {fileSelector}
+          {readOnly ? (
+            <div className="min-h-[65dvh] flex flex-col justify-center" aria-busy={currentPreview.loading}>
+              {renderPreview(true)}
+            </div>
+          ) : renderPreview(true)}
+          <button type="button" disabled={disabled || !canAccess || downloading} onClick={downloadFile}
+            className="sibs-modal-btn-secondary flex w-full items-center justify-center gap-2">
+            {downloading ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} {downloading ? "Downloading..." : "Download File"}
+          </button>
+          {!readOnly && <button type="button" disabled={downloading} onClick={() => { setActionError(""); onModeChange("actions"); }}
+            className="sibs-modal-btn-secondary w-full">Back to File Actions</button>}
+        </div>
+      ) : null}
+      {actionError && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-700">{actionError}</p>}
+    </StatusModal>
+    </>
   );
 }
 
-function UploadedFilesList({ files = [], disabled = false, onSelect, onRemove }) {
+
+// Read-only requirement viewer for the internal live Applicant / Employee Portal.
+// Use the candidate-scoped authenticated file route; never open an arbitrary URL
+// stored in metadata or expose upload/delete controls from this entry point.
+function normalizeRequirementViewerFile(file, candidateId) {
+  const normalized = normalizeUploadedFile(file);
+  const id = cleanText(candidateId);
+  const prefix = `/api/candidate-pipeline/file/${encodeURIComponent(id)}/`;
+  let filename = cleanText(normalized.savedFileName || file.storedFileName || file.stored_file_name);
+  if (!filename && normalized.fileUrl.startsWith(prefix)) {
+    try { filename = decodeURIComponent(normalized.fileUrl.slice(prefix.length)); }
+    catch { filename = ""; }
+  }
+  const valid = id && filename && !/[\\/\x00-\x1f]/.test(filename) &&
+    filename !== "." && filename !== "..";
+  return {
+    ...normalized,
+    rawFile: null,
+    fileUrl: valid ? `${prefix}${encodeURIComponent(filename)}` : "",
+  };
+}
+
+export function NhoRequirementFileViewer({ candidateId, files, onClose }) {
+  const [index, setIndex] = useState(0);
+  const records = useMemo(() => (Array.isArray(files) ? files : [])
+    .filter(file => file && typeof file === "object")
+    .map(file => normalizeRequirementViewerFile(file, candidateId)), [files, candidateId]);
+  const selectedIndex = Math.min(index, Math.max(0, records.length - 1));
+  const selected = records[selectedIndex];
+  if (!selected) return null;
+  return <FilePreviewPanel
+    key={candidateId}
+    file={selected}
+    readOnly
+    mode="view"
+    onModeChange={onClose}
+    fileSelector={records.length > 1 ? (
+      <SelectDropdown
+        label={`Uploaded file (${selectedIndex + 1} of ${records.length})`}
+        value={String(selectedIndex)}
+        options={records.map((file, i) => ({
+          value: String(i),
+          label: file.fileName || `File ${i + 1}`,
+        }))}
+        onChange={(value) => setIndex(Number(value))}
+        placeholder="Select uploaded file"
+        clearable={false}
+        labelClassName="text-xs font-bold text-sibs-muted"
+      />
+    ) : null}
+  />;
+}
+
+function UploadedFilesList({ files = [], disabled = false, onSelect }) {
   const uploadedFiles = useMemo(() => sortUploadedFiles(files), [files]);
 
   return (
@@ -868,7 +1124,6 @@ function UploadedFilesList({ files = [], disabled = false, onSelect, onRemove })
         <div className="space-y-3">
           {uploadedFiles.map((file) => {
             const FileIcon = getFileIcon(file.fileName);
-            const resolvedFileUrl = getResolvedFileUrl(file.fileUrl);
 
             return (
               <div
@@ -915,41 +1170,9 @@ function UploadedFilesList({ files = [], disabled = false, onSelect, onRemove })
                         <span>{formatUploadedDate(file.uploadedAt)}</span>
                       </div>
                     </div>
+                    <ChevronRight size={17} className="shrink-0 self-center text-sibs-muted" />
                   </button>
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onSelect?.(file)}
-                      className="inline-flex h-8.5 2xl:h-10 items-center justify-center gap-2 rounded-[10px] border border-sibs-border bg-white px-3.5 2xl:px-4 sibs-text-xs font-extrabold text-sibs-navy transition hover:bg-sky-50/50 disabled:cursor-not-allowed disabled:opacity-70"
-                    >
-                      <Eye size={15} />
-                      View
-                    </button>
-
-                    {resolvedFileUrl && (
-                      <a
-                        href={resolvedFileUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex h-8.5 2xl:h-10 items-center justify-center gap-2 rounded-[10px] border border-sibs-border bg-white px-3.5 2xl:px-4 sibs-text-xs font-extrabold text-sibs-navy transition hover:bg-sky-50/50"
-                      >
-                        <ExternalLink size={15} />
-                        Open
-                      </a>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onRemove?.(file)}
-                      className="inline-flex h-8.5 2xl:h-10 w-8.5 2xl:w-10 items-center justify-center rounded-[10px] border border-red-100 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-70"
-                      title="Remove file"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
                 </div>
               </div>
             );
@@ -968,6 +1191,7 @@ export default function NhoUploadModal({
   candidateName = "Candidate",
   candidateEmail = "",
   initialFiles = [],
+  stayOnNhoPage = false,
   currentFile = null,
   previousEmploymentEnabled: _initialPreviousEmploymentEnabled = true,
   onSave,
@@ -980,10 +1204,12 @@ export default function NhoUploadModal({
   const initialFilesRef = useRef(initialFiles);
   const currentFileRef = useRef(currentFile);
   const latestRequestRef = useRef(0);
-  const previewPanelRef = useRef(null);
 
   const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [fileActionMode, setFileActionMode] = useState(null);
+  useEffect(() => { setFileActionMode(null); }, [open, candidateId, candidatePublicId]);
+  useEffect(() => { if (!selectedFile) setFileActionMode(null); }, [selectedFile]);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -1504,13 +1730,7 @@ export default function NhoUploadModal({
 
   function handleSelectFileForPreview(file) {
     setSelectedFile(file);
-
-    window.setTimeout(() => {
-      previewPanelRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-      });
-    }, 50);
+    setFileActionMode("actions");
   }
 
   async function saveUploadsToBackend() {
@@ -1716,6 +1936,7 @@ export default function NhoUploadModal({
         badge="NHO Files"
         onClose={onClose}
         closeDisabled={busy}
+        suspendFocusTrap={Boolean(fileActionMode || deleteTarget || deleteStatus.open)}
         maxWidth="max-w-6xl"
         zIndex="z-[10010]"
         footer={footer}
@@ -1776,19 +1997,31 @@ export default function NhoUploadModal({
 
                 {!majorProgress.isComplete && (
                   <div className="mt-4 rounded-[10px] border border-amber-100 bg-amber-50 px-4 py-3 text-sm font-bold leading-6 text-amber-700">
-                    Candidate has fewer than 4 major requirements. After saving,
-                    this candidate should stay under{" "}
-                    <span className="font-extrabold">
-                      For Onboarding - Incomplete Requirements
-                    </span>{" "}
-                    for Talent Pool follow-up.
+                    {stayOnNhoPage ? (
+                      <>
+                        Fewer than 4 major requirements have been submitted. After saving,
+                        this candidate remains visible in{" "}
+                        <span className="font-extrabold">NHO Management</span>{" "}
+                        with incomplete requirements for follow-up.
+                      </>
+                    ) : (
+                      <>
+                        Candidate has fewer than 4 major requirements. After saving,
+                        this candidate should stay under{" "}
+                        <span className="font-extrabold">
+                          For Onboarding - Incomplete Requirements
+                        </span>{" "}
+                        for Talent Pool follow-up.
+                      </>
+                    )}
                   </div>
                 )}
 
                 {majorProgress.isComplete && (
                   <div className="mt-4 rounded-[10px] border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm font-bold leading-6 text-emerald-700">
-                    Candidate completed the 4 major requirements. After saving,
-                    this candidate can proceed to Onboarding.
+                    {stayOnNhoPage
+                      ? "All 4 major requirements are submitted. Save the files to retain the candidate in NHO Management for review. Onboarding requires a separate authorized action."
+                      : "Candidate completed the 4 major requirements. After saving, this candidate can proceed to Onboarding."}
                   </div>
                 )}
 
@@ -1876,7 +2109,6 @@ export default function NhoUploadModal({
                                 disabled={isSaving || deletingFile || isLoadingFiles || resolvingIdentity || !effectiveCandidateId}
                                 onUpload={handleUpload}
                                 onSelect={handleSelectFileForPreview}
-                                onRemove={handleRemove}
                                 onValidationError={setSaveError}
                               />
                             );
@@ -1890,20 +2122,26 @@ export default function NhoUploadModal({
                     files={files}
                     disabled={isSaving || deletingFile || isLoadingFiles || resolvingIdentity || !effectiveCandidateId}
                     onSelect={handleSelectFileForPreview}
-                    onRemove={handleRemove}
                   />
                 </div>
               </section>
             </div>
 
-            <aside ref={previewPanelRef} className="xl:sticky xl:top-0 xl:self-start">
-              <FilePreviewPanel file={selectedFile} />
+            <aside className="xl:sticky xl:top-0 xl:self-start">
+              <FilePreviewPanel
+                key={selectedFile ? `${selectedFile.id}-${selectedFile.fileName}` : "no-file"}
+                file={selectedFile}
+                disabled={busy || isLoadingFiles || resolvingIdentity || !effectiveCandidateId}
+                onRemove={handleRemove}
+                mode={fileActionMode}
+                onModeChange={setFileActionMode}
+              />
             </aside>
           </div>
         </div>
       </CandidatePipelineModalShell>
 
-          <StatusModal open={Boolean(deleteTarget)} type="confirm" title="Delete File?" message={`This will permanently remove ${deleteTarget?.fileName || deleteTarget?.savedFileName || "the selected document"} from the Candidate Pipeline server folder. This action cannot be undone.`} confirmLabel="Delete Permanently" cancelLabel="Cancel" confirmTone="brand" variant="center" design="panel" subtitle="Pre-Employment Requirements" notice="Deleting a file permanently removes it from the candidate's server folder. Review the selected file before continuing." onConfirm={confirmDeleteFile} onCancel={() => setDeleteTarget(null)} lockScroll={false} />
+          <StatusModal open={Boolean(deleteTarget)} type="confirm" title="Delete File?" message={deleteTarget?.rawFile ? `Remove ${deleteTarget.fileName || "the selected document"} from the pending uploads?` : `This will permanently remove ${deleteTarget?.fileName || deleteTarget?.savedFileName || "the selected document"} from the Candidate Pipeline server folder. This action cannot be undone.`} confirmLabel={deleteTarget?.rawFile ? "Remove File" : "Delete Permanently"} cancelLabel="Cancel" confirmTone="brand" variant="center" design="panel" subtitle="Pre-Employment Requirements" notice={deleteTarget?.rawFile ? "This file has not been saved to the server." : "Deleting a file permanently removes it from the candidate's server folder. Review the selected file before continuing."} onConfirm={confirmDeleteFile} onCancel={() => setDeleteTarget(null)} lockScroll={false} />
       <StatusModal
         open={deleteStatus.open}
         type={deleteStatus.type}

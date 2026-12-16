@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useNHO } from "../NHOContext";
 import {
@@ -589,7 +590,7 @@ function NHOOrientationViewer({ onProceedToRequirements } = {}) {
                   <div>
                     <h4 className="text-sm sm:text-base font-extrabold text-emerald-950">Orientation Completed!</h4>
                     <p className="text-xs text-emerald-800 font-medium mt-0.5">
-                      Quiz Score: <strong>{activeApplicant.orientationQuizScore ?? 6}/{activeApplicant.orientationQuizTotal ?? 6} ({activeApplicant.orientationQuizPercentage ?? 100}%)</strong> · Completed {activeApplicant.orientationCompletedAt || "Today"}. Requirement submission is now unlocked.
+                      Quiz Score: <strong>{activeApplicant.orientationQuizScore ?? 6}/{activeApplicant.orientationQuizTotal ?? 6} ({activeApplicant.orientationQuizPercentage ?? 100}%)</strong> · Completed {formatNhoDate(activeApplicant.orientationCompletedAt, "Today")}. Requirement submission is now unlocked.
                     </p>
                   </div>
                 </div>

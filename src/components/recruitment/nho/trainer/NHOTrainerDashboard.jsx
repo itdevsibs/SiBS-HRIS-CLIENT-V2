@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 /* eslint-disable no-unused-vars */
 import { useState } from "react";
 import { useNHO } from "../NHOContext";
@@ -317,7 +318,7 @@ function NHOTrainerDashboard({ subTab = "queue", onSubTabChange }) {
                               </div>}
                           </td>
                           <td className="py-3 px-3 text-sibs-muted text-[11px]">
-                            {app.trainerAssignedAt || app.itCompletedAt || "\u2014"}
+                            {formatNhoDate(app.trainerAssignedAt || app.itCompletedAt, "\u2014")}
                           </td>
                           <td className="py-3 px-3">
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${isAccepted ? "bg-green-100 text-green-800" : isUnable ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>
@@ -406,7 +407,7 @@ function NHOTrainerDashboard({ subTab = "queue", onSubTabChange }) {
                     <div className="flex justify-between py-1">
                       <span className="text-sibs-faint">IT Provisioned:</span>
                       <span className="font-semibold text-green-700">
-                        ✓ {selectedTrainee.itCompletedAt || "Completed"}
+                        ✓ {formatNhoDate(selectedTrainee.itCompletedAt, "Completed")}
                       </span>
                     </div>
                   </div>
@@ -481,7 +482,7 @@ function NHOTrainerDashboard({ subTab = "queue", onSubTabChange }) {
                         </span>
                       </div>
                       <span className="text-[11px] text-sibs-faint">
-                        Assigned on: {selectedTrainee.trainerAssignedAt || selectedTrainee.itCompletedAt || simulatedCurrentDate}
+                        Assigned on: {formatNhoDate(selectedTrainee.trainerAssignedAt || selectedTrainee.itCompletedAt || simulatedCurrentDate)}
                       </span>
                     </div>
 
@@ -511,7 +512,7 @@ function NHOTrainerDashboard({ subTab = "queue", onSubTabChange }) {
                           <span>Trainee Accepted & Cohort Responsibility Confirmed</span>
                         </div>
                         <div className="text-[11px] text-green-800">
-                          Accepted by <strong>{selectedTrainee.trainerAcceptedBy}</strong> on {selectedTrainee.trainerAcceptedAt}. Next step: WFM Production Seat Assignment.
+                          Accepted by <strong>{selectedTrainee.trainerAcceptedBy}</strong> on {formatNhoDate(selectedTrainee.trainerAcceptedAt)}. Next step: WFM Production Seat Assignment.
                         </div>
                       </div>}
 
@@ -677,7 +678,7 @@ function NHOTrainerDashboard({ subTab = "queue", onSubTabChange }) {
                                   "{req.reason}"
                                 </p>
                                 <div className="text-[10px] text-sibs-faint">
-                                  Requested by {req.requestedByTrainerName} on {req.requestedAt}
+                                  Requested by {req.requestedByTrainerName} on {formatNhoDate(req.requestedAt)}
                                 </div>
                               </div>
 
@@ -987,7 +988,7 @@ function NHOTrainerDashboard({ subTab = "queue", onSubTabChange }) {
                 </div>
                 <div className="text-right">
                   <span className="text-[10px] text-sibs-faint font-bold uppercase block">Assigned Details</span>
-                  <span className="text-sibs-secondary text-[11px]">{previewMaterial.assignedBy} • {previewMaterial.assignedAt}</span>
+                  <span className="text-sibs-secondary text-[11px]">{previewMaterial.assignedBy} • {formatNhoDate(previewMaterial.assignedAt)}</span>
                 </div>
               </div>
 

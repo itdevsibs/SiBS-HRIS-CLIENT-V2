@@ -23,6 +23,7 @@ import {
   FileClock,
   FileCog,
   FileText,
+  FolderOpen,
   Headset,
   IdCard,
   HeartHandshake,
@@ -68,6 +69,8 @@ import {
 import { isHiringNeedUnlinkedFromJd } from "../../lib/utils/hiringNeeds/hiringNeedsHelpers";
 import { buildSidebarBadgeText } from "../../lib/utils/sidebarNotifications";
 import useApprovalRuleRevision from "../../hooks/useApprovalRuleRevision";
+import useOfferApproverAccess from "../../hooks/useOfferApproverAccess";
+import api from "../../lib/axios/api-template";
 import {
   getVisibleSidebarGroups,
   hasSidebarGroupAttention,
@@ -1320,6 +1323,74 @@ export default function Sidebar() {
     },
   ];
 
+  const offerMenuAdminAccess = getAdminAccess(user);
+  const standardOfferMenuAccess = [1, 2, 3, 6, 7].includes(offerMenuAdminAccess);
+  const { canAccessOffers: canAccessAssignedOffers } = useOfferApproverAccess(
+    user,
+    !loading && !isSwitchingRole && !standardOfferMenuAccess,
+  );
+
+  const offerBadgeUserId = getCurrentUserSibsId(user);
+  const offerBadgeAccess = !loading && !isSwitchingRole &&
+    Boolean(offerBadgeUserId) && normalizeRole(user?.role) !== "employee" &&
+    (standardOfferMenuAccess || canAccessAssignedOffers);
+  const offerBadgeRuleRevision = useApprovalRuleRevision("offers");
+
+  useEffect(() => {
+    // Clear on identity/access changes; never carry a prior user's count.
+    setSidebarNotification?.("offersPendingReview", null);
+    if (!offerBadgeAccess) return undefined;
+
+    let disposed = false;
+    let controller;
+    const refreshCount = async () => {
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      try {
+        const response = await api.get("/api/offer-approval-rules/pending-count", {
+          withCredentials: true,
+          skipHrisCache: true,
+          signal: request.signal,
+        });
+        if (disposed || request.signal.aborted || response?.data?.success !== true) return;
+        const count = Number(response.data.pendingOffers);
+        if (!Number.isSafeInteger(count) || count < 0) return;
+        setSidebarNotification?.("offersPendingReview", count > 0 ? {
+          count,
+          tone: "action",
+          title: `${count} offer${count === 1 ? "" : "s"} awaiting approval`,
+        } : null);
+      } catch (error) {
+        if (disposed || request.signal.aborted) return;
+        if ([401, 403].includes(error?.response?.status)) {
+          setSidebarNotification?.("offersPendingReview", null);
+        }
+        // A transient network error must not replace a verified count with zero.
+      }
+    };
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") void refreshCount();
+    };
+    const initialTimer = window.setTimeout(refreshCount, 0);
+    const pollTimer = window.setInterval(refreshIfVisible, 20000);
+    const socketEvents = ["candidate-pipeline:changed", "candidate-pipeline:stage-committed"];
+    const windowEvents = ["ta-offers-updated", "ta-pipeline-candidates-updated", "focus"];
+    socketEvents.forEach((event) => socket.on(event, refreshCount));
+    windowEvents.forEach((event) => window.addEventListener(event, refreshCount));
+    document.addEventListener("visibilitychange", refreshIfVisible);
+
+    return () => {
+      disposed = true;
+      controller?.abort();
+      window.clearTimeout(initialTimer);
+      window.clearInterval(pollTimer);
+      socketEvents.forEach((event) => socket.off(event, refreshCount));
+      windowEvents.forEach((event) => window.removeEventListener(event, refreshCount));
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [offerBadgeAccess, offerBadgeUserId, offerBadgeRuleRevision, setSidebarNotification]);
+
   const recruitmentMenu = [
     {
       name: "Workforce & Hiring Overview",
@@ -1388,7 +1459,10 @@ export default function Sidebar() {
       name: "Offers",
       icon: Gift,
       path: "/recruitment/offers",
-      allowedUsers: [1, 2, 3, 6, 7],
+      allowedUsers: canAccessAssignedOffers
+        ? [1, 2, 3, 6, 7, offerMenuAdminAccess]
+        : [1, 2, 3, 6, 7],
+      notificationKey: offerBadgeAccess ? "offersPendingReview" : undefined,
     },
     {
       name: "New Hire Orientation",
@@ -1502,6 +1576,7 @@ export default function Sidebar() {
   ];
 
   const administrationMenu = [
+    { name: "SiBS Master Folder", icon: FolderOpen, path: "/hr-master-folder", allowedUsers: [1, 2, 3, 6, 7], useRawAdminAccess: true },
     {
       name: "Departments",
       icon: Building2,
@@ -1850,6 +1925,7 @@ export default function Sidebar() {
       "availablePositionApprovals",
       "hiringNeedsUnlinkedJd",
       "availablePositionsUnlinkedJd",
+      "offersPendingReview",
     ].map((key) => [
       key,
       typeof getNotification === "function" ? getNotification(key) : null,

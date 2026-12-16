@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import NHORecordedOrientation from "@/components/recruitment/nho/applicant/NHORecordedOrientation";
 import { NHOProvider, useNHO } from "@/components/recruitment/nho/NHOContext";
 import { JourneyProvider } from "@/components/recruitment/journey/JourneyContext";
 import NHOApplicantPortal from "@/components/recruitment/nho/applicant/NHOApplicantPortal";
@@ -13,7 +14,7 @@ const CORE_SECTIONS = [
 const formatDate = (date) => {
   if (!date) return "Not scheduled";
   const parsed = /* @__PURE__ */ new Date(`${date}T12:00:00`);
-  return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 };
 function PublicApplicantPortalInner({ onBackToWorkspace }) {
   const {
@@ -151,6 +152,7 @@ function PublicApplicantPortalInner({ onBackToWorkspace }) {
       </header>
 
       <main className="mx-auto w-full max-w-[1640px] flex-1 px-4 pb-12 pt-6 sm:px-6 lg:px-8">
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">Workflow demonstration only. No live candidate records are written. To complete your official orientation, use the private access link issued by Talent Acquisition.</div>
         <div
           className="sibs-page-header-in sibs-page-card-in mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"
           style={{ animationDelay: "0ms", animationFillMode: "both" }}
@@ -285,7 +287,7 @@ function PublicApplicantPortalInner({ onBackToWorkspace }) {
       </footer>
     </div>;
 }
-function PublicApplicantPortalPage(props) {
+function DemoApplicantPortalPage(props) {
   try {
     const context = useNHO();
     if (context?.applicants) return <PublicApplicantPortalInner {...props} />;
@@ -293,6 +295,10 @@ function PublicApplicantPortalPage(props) {
   }
   return <JourneyProvider><NHOProvider><PublicApplicantPortalInner {...props} /></NHOProvider></JourneyProvider>;
 }
-export {
-  PublicApplicantPortalPage as default
-};
+function PublicApplicantPortalPage(props) {
+  const {hash}=useLocation();
+  if(hash==="#orientation-preview")return <NHORecordedOrientation key="preview" preview/>;
+  if(hash.startsWith("#orientation="))return <NHORecordedOrientation key={hash} token={hash.slice("#orientation=".length)}/>;
+  return <DemoApplicantPortalPage {...props}/>;
+}
+export { PublicApplicantPortalPage as default };

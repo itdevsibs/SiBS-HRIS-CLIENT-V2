@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { useState } from "react";
 import { useNHO } from "../NHOContext";
 import {
@@ -82,7 +83,7 @@ function NHODocumentVerificationModal({
               <div><strong className="text-sibs-navy">Category:</strong> {document.category}</div>
               <div><strong className="text-sibs-navy">Template Code:</strong> {document.templateCode || "—"}</div>
               <div><strong className="text-sibs-navy">Submitted Method:</strong> {document.submissionMethod || "Direct Upload"}</div>
-              <div><strong className="text-sibs-navy">Submitted Date:</strong> {document.submittedDate || "Not Submitted"}</div>
+              <div><strong className="text-sibs-navy">Submitted Date:</strong> {formatNhoDate(document.submittedDate, "Not Submitted")}</div>
             </div>
           </div>
 
@@ -107,7 +108,7 @@ function NHODocumentVerificationModal({
                   className="max-h-24 mx-auto border border-dashed border-sibs-border rounded p-1 bg-white"
                 />
                 <span className="sibs-text-micro text-sibs-muted block">
-                  Signer: {applicantName} • Date: {document.submittedDate}
+                  Signer: {applicantName} • Date: {formatNhoDate(document.submittedDate)}
                 </span>
               </div>
             ) : (

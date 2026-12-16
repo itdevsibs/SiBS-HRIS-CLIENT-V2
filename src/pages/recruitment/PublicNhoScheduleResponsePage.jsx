@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { requiresManualNhoEmploymentStartDate } from "@/lib/utils/candidatePipeline/nhoEmploymentStartPolicy";
 import { formatHrisDateLocalized } from "@/lib/axios/dateFormatter";
 
@@ -62,7 +63,7 @@ function formatFriday(value = "") {
   const date = parseDateOnly(value);
   if (!date) return value || "—";
 
-  return formatHrisDateLocalized(date, "en-PH", {
+  return formatHrisDateLocalized(toDateOnly(date), "en-PH", {
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -472,14 +473,7 @@ function isSameCalendarDate(firstDate, secondDate) {
 }
 
 function formatDatePickerValue(value = "") {
-  const date = parseDateOnly(value);
-  if (!date) return "Select date";
-
-  return formatHrisDateLocalized(date, "en-PH", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
+  return formatNhoDate(value, "Select date", true);
 }
 
 function isSelectableNhoFriday(value = "", earliestFriday = "") {

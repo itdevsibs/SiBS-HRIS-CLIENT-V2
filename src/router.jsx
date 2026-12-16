@@ -96,6 +96,7 @@ const InsightsPage = lazyWithRetry(() => import("./pages/insights/InsightsPage")
 
 // Administration
 const DepartmentsPage = lazyWithRetry(() => import("./pages/administration/DepartmentsPage"));
+const HrMasterFolderPage = lazyWithRetry(() => import("./pages/administration/HrMasterFolderPage"));
 const OfficeLocationsPage = lazyWithRetry(() => import("./pages/administration/OfficeLocationsPage"));
 
 // The assessment portal has a separate root and session provider.  A full
@@ -725,6 +726,7 @@ function MainApplicationRoutes() {
       />
 
       {/* ADMINISTRATION */}
+      <Route path="/hr-master-folder" element={<PrivateRoute><HrMasterFolderPage /></PrivateRoute>} />
       <Route
         path="/departments"
         element={

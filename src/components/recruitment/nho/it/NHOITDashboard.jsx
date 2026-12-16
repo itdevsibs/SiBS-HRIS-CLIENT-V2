@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { useState } from "react";
 import { useNHO } from "../NHOContext";
 import {
@@ -122,7 +123,7 @@ function NHOITDashboard({ subTab = "queue", onSubTabChange }) {
                     </div>
 
                     <div className="flex items-center justify-between text-[10px] text-sibs-muted pt-1">
-                      <span>Endorsed: {app.itEndorsedAt?.split(" ")[0]}</span>
+                      <span>Endorsed: {formatNhoDate(app.itEndorsedAt, "—", true)}</span>
                       {app.officialKronosId && (
                         <span className="font-mono font-bold text-sibs-navy">
                           ID: {app.officialKronosId}

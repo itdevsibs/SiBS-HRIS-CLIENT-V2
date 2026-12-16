@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { useState } from "react";
 import { useNHO } from "../NHOContext";
 import {
@@ -24,7 +25,7 @@ function NHOSendCredentialsModal({
   if (!isOpen || !applicant) return null;
   const portalUrl = `https://sibs.hris.internal/nho-portal?token=${applicant.passwordRetrievalToken || "TOKEN-NHO"}`;
   const token = applicant.passwordRetrievalToken || "TOKEN-INITIAL-2026";
-  const expiresAt = applicant.retrievalLinkExpiresAt || "24 Hours from Dispatch";
+  const expiresAt = formatNhoDate(applicant.retrievalLinkExpiresAt, "24 Hours from Dispatch");
   const handleCopyLinkAndCredentials = () => {
     const textToCopy = `SiBS Employee Portal Temporary Access Link & Credentials:
 Candidate: ${applicant.fullName} (${applicant.applicantNumber})
@@ -106,7 +107,7 @@ Note: Please use this link to retrieve your temporary password and complete init
                 Access Status: {applicant.tempAccessStatus}
               </span>
               <p className="text-[10px] text-slate-400 mt-1">
-                NHO Session: {applicant.scheduledNhoDate}
+                NHO Session: {formatNhoDate(applicant.scheduledNhoDate)}
               </p>
             </div>
           </div>

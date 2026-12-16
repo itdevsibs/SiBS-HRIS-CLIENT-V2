@@ -5,22 +5,24 @@ import { useOffers } from "../../../services/context/OffersContext";
 import PaginationTable from "../../../services/pagination/PaginationTable";
 import { ResponsiveTableShell } from "@/components/ui";
 import OfferMobileCards from "./OfferMobileCards";
+import useOfferApprovalDocument from "../../../hooks/offers/useOfferApprovalDocument";
 import { getStatusClass } from "../../../lib/utils/offers/offerHelpers";
 import {
   getLatestNegotiationSummary,
   getOfferEvaluationScores,
-  hasOfferApproverSignature,
 } from "../../../lib/utils/offers/offerEvaluationHistory";
 
 function ApprovalActionButtons({
   offer,
   onApproveReject,
-  allowApprove = false,
+  onOpenApprovalDocument,
+  openingApprovalDocument = false,
 }) {
   return (
     <>
       <button
         type="button"
+        disabled={openingApprovalDocument}
         onClick={() => onApproveReject?.(offer, "Rejected")}
         className="inline-flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-[10px] border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100"
         title="Decline offer"
@@ -28,16 +30,15 @@ function ApprovalActionButtons({
         <X size={15} />
       </button>
 
-      {allowApprove ? (
         <button
           type="button"
-          onClick={() => onApproveReject?.(offer, "Approved")}
+          disabled={openingApprovalDocument}
+          onClick={() => onOpenApprovalDocument?.(offer)}
           className="inline-flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-[10px] bg-sibs-navy text-white transition hover:bg-sibs-navy-hover"
-          title="Approve offer"
+          title="Review contract and approve offer"
         >
           <Check size={15} />
         </button>
-      ) : null}
     </>
   );
 }
@@ -110,12 +111,14 @@ export default function OfferRecordsTable({
     offerList = [],
     setSelectedOffer,
     handleApproval,
+    openStatusModal,
     canCurrentUserApproveOffer,
     getOfferApprovalStatus,
     getOfferDisplayStatus,
     isLoading: contextIsLoading = false,
   } = useOffers() || {};
 
+  const { openApprovalDocument, openingApprovalDocument } = useOfferApprovalDocument(openStatusModal);
   const isLoading = propIsLoading ?? contextIsLoading;
 
   const displayedOffers = Array.isArray(offersOverride)
@@ -320,7 +323,8 @@ export default function OfferRecordsTable({
                               <ApprovalActionButtons
                                 offer={offer}
                                 onApproveReject={handleApproval}
-                                allowApprove={hasOfferApproverSignature(offer)}
+                                onOpenApprovalDocument={openApprovalDocument}
+                                openingApprovalDocument={openingApprovalDocument}
                               />
                             )}
 

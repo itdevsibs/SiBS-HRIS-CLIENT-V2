@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import ConfirmModal from "@/components/ui/ConfirmModal";
 import { useNavigate } from "react-router-dom";
+import { useUser } from "@/services/context/UserContext";
 import {
   Check,
   CheckCircle2,
@@ -14,35 +16,34 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useUser } from "@/services/context/UserContext";
+import { loadOrientation, publishOrientation, downloadStaffDeck, orientationError } from "@/lib/axios/nhoOrientation";
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import OrientationQuizEditor from "@/components/recruitment/nho/OrientationQuizEditor";
 import {
+  INITIAL_ORIENTATION_DECK_CONFIG,
   getStoredOrientationDeckConfig,
-  saveStoredOrientationDeckConfig,
   validateOrientationDeckConfig,
 } from "@/components/recruitment/nho/nhoInitialData";
 
 export default function OrientationDeckSettingsPanel() {
   const navigate = useNavigate();
-  const userCtx = useUser();
-  const hrisUser = userCtx?.user;
-  const userEmail =
-    [hrisUser?.first_name || hrisUser?.firstName, hrisUser?.last_name || hrisUser?.lastName]
-      .filter(Boolean)
-      .join(" ")
-      .trim() ||
-    hrisUser?.email ||
-    "Alena Batacan (TA Lead)";
-
+  const {user} = useUser() || {};
+  const canManage = [1,2,3,7].includes(Number(user?.adminAccess ?? user?.admin_access));
   const [toastMessage, setToastMessage] = useState(null);
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const [orientationConfig, setOrientationConfig] = useState(() =>
-    getStoredOrientationDeckConfig()
-  );
+  const [orientationConfig, setOrientationConfig] = useState(() => ({...INITIAL_ORIENTATION_DECK_CONFIG, deckFileName: "", deckFileSize: "", uploadedBy: "", uploadedAt: null}));
+  const [activeVersion, setActiveVersion] = useState(null);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [publishing, setPublishing] = useState(false);
+  const [confirmation, setConfirmation] = useState(null);
+  const publishInFlight = useRef(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [orientationErrors, setOrientationErrors] = useState([]);
   const [selectedSlideIdx, setSelectedSlideIdx] = useState(0);
   const [isEditingSlide, setIsEditingSlide] = useState(false);
@@ -61,30 +62,32 @@ export default function OrientationDeckSettingsPanel() {
     orientationConfig.passingScorePct || 80
   );
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setLoadError("");
+    loadOrientation(controller.signal).then((record) => {
+      if (controller.signal.aborted) return;
+      // Retain an existing browser draft on first setup, but never pretend its file exists.
+      const initial = record?.config || {...getStoredOrientationDeckConfig(), deckFileName: "", deckFileSize: "", uploadedBy: "", uploadedAt: null};
+      setActiveVersion(record); setOrientationConfig(initial);
+      setDeckVersionInput(initial.version); setPassingScoreInput(initial.passingScorePct);
+      setSelectedSlideIdx(0); setSelectedFile(null); setIsEditingSlide(false); setIsAddingNewSlide(false);
+      setOrientationErrors([]);
+    }).catch((error) => { if (!controller.signal.aborted) setLoadError(orientationError(error)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [reloadKey]);
+
   const handleDeckFileUpload = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const sizeStr = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
-      const nowStr =
-        new Date().toISOString().slice(0, 10) +
-        " " +
-        new Date().toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-      const updated = {
-        ...orientationConfig,
-        deckFileName: file.name,
-        deckFileSize: sizeStr,
-        uploadedBy: userEmail,
-        uploadedAt: nowStr,
-        version: deckVersionInput,
-      };
-      setOrientationConfig(updated);
-      showToast(
-        `Orientation presentation deck "${file.name}" selected in draft. Publish to apply.`
-      );
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file) return;
+    if (!/\.(pptx|pdf)$/i.test(file.name) || file.size > 15 * 1024 * 1024 || !file.size) {
+      setOrientationErrors(["Select a non-empty PPTX or PDF file up to 15 MB."]); return;
     }
+    setSelectedFile(file);
+    setOrientationConfig(prev => ({...prev, deckFileName:file.name, deckFileSize:`${(file.size/1048576).toFixed(1)} MB`,uploadedBy:"",uploadedAt:null}));
+    setOrientationErrors([]);
+    showToast(`Deck selected: ${file.name}. Publish to upload and activate it.`);
   };
 
   const handleStartEditSlide = (slide, idx) => {
@@ -174,7 +177,8 @@ export default function OrientationDeckSettingsPanel() {
     showToast(`Slide moved ${direction}.`);
   };
 
-  const handleSaveAllConfig = () => {
+  const handleSaveAllConfig = async (firstPublishConfirmed = false) => {
+    if (publishInFlight.current || publishing || loading || loadError || !canManage || isEditingSlide || isAddingNewSlide) return;
     const updated = {
       ...orientationConfig,
       version: deckVersionInput,
@@ -187,14 +191,37 @@ export default function OrientationDeckSettingsPanel() {
       showToast("Resolve the orientation settings errors before publishing.");
       return;
     }
-    if (!saveStoredOrientationDeckConfig(updated)) {
-      setOrientationErrors([
-        "Could not save orientation settings in this browser. Your draft is still available; please try again.",
-      ]);
+    if (!activeVersion && !firstPublishConfirmed) {
+      setConfirmation("publish");
       return;
     }
-    showToast("Orientation deck and quiz published to the applicant portal.");
+    publishInFlight.current = true;
+    setPublishing(true);
+    try {
+      const published = await publishOrientation(updated, activeVersion?.id, selectedFile);
+      setActiveVersion(published); setOrientationConfig(published.config); setSelectedFile(null);
+      showToast("Orientation deck and quiz published to the HRIS server.");
+    } catch (error) { setOrientationErrors([orientationError(error)]); }
+    finally {
+      publishInFlight.current = false;
+      setPublishing(false);
+      setConfirmation(null);
+    }
   };
+
+  const handleConfirmAction = () => {
+    if (publishInFlight.current) return;
+    if (confirmation === "publish") {
+      // Close the confirmation before revalidating; publishing has its own loading state.
+      setConfirmation(null);
+      void handleSaveAllConfig(true);
+    } else if (confirmation === "reload") {
+      setConfirmation(null);
+      setReloadKey(k => k + 1);
+    }
+  };
+
+  if (loading || loadError) return <div className="rounded-2xl border border-sibs-border bg-white p-6 text-sm text-sibs-navy" role="status">{loading ? "Loading orientation settings…" : loadError}{loadError && <button type="button" className="ml-3 font-bold text-sibs-orange underline" onClick={()=>setReloadKey(k=>k+1)}>Retry</button>}</div>;
 
   const activeSlide =
     orientationConfig.slides?.[selectedSlideIdx] ||
@@ -202,6 +229,19 @@ export default function OrientationDeckSettingsPanel() {
 
   return (
     <div className="space-y-4">
+      <ConfirmModal
+        open={confirmation !== null}
+        subtitle="Orientation Deck & Quiz"
+        title={confirmation === "publish" ? "Publish Orientation Deck" : "Reload Orientation Settings"}
+        description={confirmation === "publish"
+          ? "Publish this first version to the live orientation portal? Verify all policies and replace demonstration questions with approved questions first."
+          : "Reload published settings and discard unsaved edits? Any selected file that has not been uploaded will also be cleared."}
+        confirmLabel={confirmation === "publish" ? "Publish Deck Settings" : "Reload Settings"}
+        cancelLabel="Cancel"
+        variant="warning"
+        onClose={() => setConfirmation(null)}
+        onConfirm={handleConfirmAction}
+      />
       {toastMessage && (
         <div
           role="status"
@@ -212,7 +252,7 @@ export default function OrientationDeckSettingsPanel() {
         </div>
       )}
 
-      <div className="bg-white p-6 rounded-2xl border border-[#E6ECF2] shadow-xs space-y-6">
+      <fieldset disabled={publishing} className="min-w-0 bg-white p-6 rounded-2xl border border-[#E6ECF2] shadow-xs space-y-6">
         <div className="pb-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
@@ -220,7 +260,7 @@ export default function OrientationDeckSettingsPanel() {
                 ORIENTATION &amp; NHO WORKFLOWS
               </span>
               <span className="text-[10px] bg-orange-50 text-[#FF5C28] font-bold px-2 py-0.5 rounded border border-orange-200">
-                Active Version: {orientationConfig.version || "v1.0-sample"}
+                Active Version: {activeVersion?.config?.version || "Not published"}{activeVersion && ` · Revision ${activeVersion.id}`}
               </span>
             </div>
             <h2 className="text-xl font-black text-[#042C51]">
@@ -235,23 +275,28 @@ export default function OrientationDeckSettingsPanel() {
           <div className="flex items-center gap-2.5 self-start md:self-auto flex-wrap">
             <button
               type="button"
-              onClick={() => navigate("/public/applicant-portal")}
+              onClick={() => navigate("/public/applicant-portal#orientation-preview")}
+              disabled={!activeVersion || publishing}
               className="px-3.5 py-2 rounded-xl border border-[#BECBDA] bg-white hover:bg-slate-50 text-[#042C51] font-bold text-xs shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <Eye className="w-4 h-4 text-[#042C51]" />
               <span>Preview in Applicant Portal</span>
             </button>
+            <button type="button" disabled={publishing} onClick={() => setConfirmation("reload")} className="px-3 py-2 text-xs font-bold text-sibs-navy underline">Reload settings</button>
             <button
               type="button"
-              onClick={handleSaveAllConfig}
+              onClick={() => handleSaveAllConfig()}
+              disabled={!canManage || publishing || isEditingSlide || isAddingNewSlide}
               className="px-4 py-2 bg-[#FF5C28] hover:bg-[#e04f20] text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <Save className="w-4 h-4" />
-              <span>Publish Deck Settings</span>
+              <span>{publishing ? "Publishing…" : "Publish Deck Settings"}</span>
             </button>
           </div>
         </div>
 
+        {!activeVersion && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Not published yet. The initial draft may contain demonstration content and publicly known sample quiz answers. Review and replace them before official use. Nothing is published automatically.</div>}
+        {!canManage && <p className="text-xs text-sibs-muted">Read-only access. Only authorized recruitment and HR administrators can publish or issue candidate links.</p>}
         {orientationErrors.length > 0 && (
           <div
             role="alert"
@@ -266,7 +311,7 @@ export default function OrientationDeckSettingsPanel() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <fieldset disabled={!canManage || publishing} className="min-w-0 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* LEFT COLUMN: FILE ASSETS & SLIDE LIST (4 COLS) */}
           <div className="lg:col-span-4 space-y-5">
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
@@ -275,7 +320,7 @@ export default function OrientationDeckSettingsPanel() {
                   Core PPT Presentation Asset
                 </span>
                 <span className="text-[9.5px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200">
-                  Presentation Draft
+                  {selectedFile ? "File selected" : activeVersion ? "Published version" : "Draft · not published"}
                 </span>
               </div>
 
@@ -288,21 +333,21 @@ export default function OrientationDeckSettingsPanel() {
                     className="text-xs font-bold text-[#042C51] truncate"
                     title={
                       orientationConfig.deckFileName ||
-                      "SiBS_NHO_Core_Orientation_Deck_2026.pptx"
+                      "No deck file attached"
                     }
                   >
                     {orientationConfig.deckFileName ||
-                      "SiBS_NHO_Core_Orientation_Deck_2026.pptx"}
+                      "No deck file attached"}
                   </h4>
                   <p className="text-[10.5px] text-slate-500 font-medium">
-                    Size: {orientationConfig.deckFileSize || "14.2 MB"} ·{" "}
+                    Size: {orientationConfig.deckFileSize || "—"} ·{" "}
                     {orientationConfig.uploadedBy
                       ? `Uploaded by ${orientationConfig.uploadedBy}`
-                      : "Alena Batacan (TA Lead)"}
+                      : (selectedFile ? "Pending upload" : "No upload recorded")}
                   </p>
                   <p className="text-[10px] text-slate-400">
                     Last Updated:{" "}
-                    {orientationConfig.uploadedAt || "2026-10-01 09:15 AM"}
+                    {formatNhoDate(orientationConfig.uploadedAt)}
                   </p>
                 </div>
               </div>
@@ -312,12 +357,15 @@ export default function OrientationDeckSettingsPanel() {
                 <span>Upload / Replace PPT File (.pptx, .pdf)</span>
                 <input
                   type="file"
-                  accept=".pptx,.ppt,.pdf,.key"
+                  accept=".pptx,.pdf"
+                  disabled={publishing}
                   onChange={handleDeckFileUpload}
                   className="sr-only"
                 />
               </label>
 
+              {activeVersion?.hasFile && <button type="button" className="text-xs font-bold text-sibs-navy underline" onClick={()=>downloadStaffDeck(activeVersion.config.deckFileName,activeVersion.id).catch(e=>setOrientationErrors([orientationError(e)]))}>Download published deck file</button>}
+              <p className="text-[10px] text-slate-500">PPTX/PDF up to 15 MB. Uploaded files are stored with the published version; the editable slide text and quiz are managed separately below.</p>
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200 text-xs">
                 <div>
                   <label className="text-[10px] font-bold text-slate-500 block mb-1">
@@ -697,8 +745,8 @@ export default function OrientationDeckSettingsPanel() {
               onChange={setOrientationConfig}
             />
           </div>
-        </div>
-      </div>
+        </fieldset>
+      </fieldset>
     </div>
   );
 }
