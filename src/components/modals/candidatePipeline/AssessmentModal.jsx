@@ -1,3 +1,7 @@
+import { useAnsweredAssessmentAttachment } from "../../../lib/utils/candidatePipeline/useAnsweredAssessmentAttachment";
+import AnsweredAssessmentAttachment, { SavedAssessmentAttachment } from "./AnsweredAssessmentAttachment";
+import { useCurrentAssessmentRecord } from "../../../lib/utils/candidatePipeline/useCurrentAssessmentRecord";
+import { getRecordedAssessmentScore, getRecordedAssessmentReviewDecision, getSuggestedAssessmentResult, getInitialAssessmentResult, isSubmittedOnlineAssessment } from "../../../lib/utils/candidatePipeline/submittedAssessmentScore";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardCheck, Loader2, UploadCloud } from "lucide-react";
 import api from "../../../lib/axios/api-template";
@@ -82,33 +86,41 @@ export default function AssessmentModal({
   const [saving, setSaving] = useState(false);
 
   const candidateId = getCandidateId(activeCandidate);
-  const existingAttachmentName = getExistingAttachmentName(activeCandidate);
+  const { record: currentRecord, loading: assessmentLoading, error: assessmentLoadError } = useCurrentAssessmentRecord(open, candidateId);
+  const existingAttachmentName = getExistingAttachmentName(currentRecord || activeCandidate);
+  const isSubmittedAssessment = isSubmittedOnlineAssessment(currentRecord || {});
+  const answeredAttachment = useAnsweredAssessmentAttachment(open, candidateId, currentRecord, isSubmittedAssessment);
+  const attachmentPending = answeredAttachment.required && !answeredAttachment.file;
+  const recordedScore = getRecordedAssessmentScore(currentRecord || {});
+  const recordedDecision = getRecordedAssessmentReviewDecision(currentRecord || {});
+  const initialResult = getInitialAssessmentResult(currentRecord || {});
+  const scoreReadOnly = isSubmittedAssessment || recordedScore !== "";
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !currentRecord) return;
 
     const existingStatus =
-      cleanText(activeCandidate.assessmentStatus) ||
-      cleanText(activeCandidate.assessment_status);
+      cleanText(currentRecord.assessmentStatus) ||
+      cleanText(currentRecord.assessment_status);
 
     const initialStatus =
       existingStatus.toLowerCase() === "taken" ? "Taken" : "Pending";
 
     const initialRemarks =
-      cleanText(activeCandidate.assessmentRemarks) ||
-      cleanText(activeCandidate.assessment_remarks) ||
+      cleanText(currentRecord.assessmentRemarks) ||
+      cleanText(currentRecord.assessment_remarks) ||
       "";
 
     setAssessmentStatus(initialStatus);
-    setAssessmentResult("");
-    setAssessmentScore("");
+    setAssessmentResult(initialResult);
+    setAssessmentScore(recordedScore);
     setAssessmentRemarks(initialRemarks);
     setAssessmentFile(null);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
-  }, [open, activeCandidate]);
+  }, [open, currentRecord, recordedScore, initialResult]);
 
   if (!open) return null;
 
@@ -133,10 +145,14 @@ export default function AssessmentModal({
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
+    } else if (scoreReadOnly || initialResult) {
+      setAssessmentScore(recordedScore);
+      setAssessmentResult(initialResult);
     }
   }
 
   function handleScoreChange(value) {
+    if (scoreReadOnly) return;
     const rawValue = cleanText(value);
 
     if (rawValue === "") {
@@ -153,14 +169,7 @@ export default function AssessmentModal({
 
     setAssessmentScore(rawValue);
 
-    // Auto-suggest Assessment Result based on score
-    if (numberValue >= 80) {
-      setAssessmentResult("Assessment Fit");
-    } else if (numberValue >= 50) {
-      setAssessmentResult("For Reassessment");
-    } else {
-      setAssessmentResult("Assessment Not Fit");
-    }
+    setAssessmentResult(getSuggestedAssessmentResult(rawValue));
   }
 
   function handleFileChange(e) {
@@ -171,7 +180,7 @@ export default function AssessmentModal({
   async function handleSubmit(e) {
     e.preventDefault();
 
-    if (!isTaken) return;
+    if (!currentRecord || assessmentLoading || assessmentLoadError || !isTaken || attachmentPending || saving) return;
 
     if (!candidateId) {
       window.alert("Candidate ID is missing.");
@@ -202,9 +211,8 @@ export default function AssessmentModal({
       formData.append("assessmentScore", isTaken ? assessmentScore : "");
       formData.append("assessmentRemarks", assessmentRemarks || "");
 
-      if (assessmentFile) {
-        formData.append("assessmentFile", assessmentFile);
-      }
+      const fileToSave = answeredAttachment.required ? answeredAttachment.file : assessmentFile;
+      if (fileToSave) formData.append("assessmentFile", fileToSave, fileToSave.name);
 
       const res = await api.post(
         `/api/candidate-pipeline/${candidateId}/assessment`,
@@ -253,11 +261,11 @@ export default function AssessmentModal({
       >
         Cancel
       </CandidateModalSecondaryButton>
-      {hasValidAssessmentScore ? (
+      {currentRecord && hasValidAssessmentScore ? (
         <CandidateModalPrimaryButton
           type="submit"
           form="candidate-assessment-form"
-          disabled={saving}
+          disabled={saving || !assessmentResult || attachmentPending}
           className="min-w-[150px]"
         >
           {saving ? (
@@ -302,8 +310,13 @@ export default function AssessmentModal({
 
         <CandidateModalSection
           title="Assessment Details"
-          subtitle="Enter a fresh assessment result for this assessment attempt."
+          subtitle={isSubmittedAssessment ? "Review the submitted online assessment and confirm the assessment result." : "Enter a fresh assessment result for this assessment attempt."}
         >
+          {assessmentLoading ? (
+            <div role="status" className="flex items-center gap-2 py-4 text-sm text-sibs-muted"><Loader2 size={16} className="animate-spin" /> Loading current assessment result...</div>
+          ) : assessmentLoadError ? (
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{assessmentLoadError}</p>
+          ) : currentRecord ? (
           <div className="space-y-4">
             <DropdownField
               label="Assessment Status"
@@ -327,21 +340,29 @@ export default function AssessmentModal({
                   max="100"
                   step="0.01"
                   value={assessmentScore}
+                  readOnly={scoreReadOnly}
+                  aria-readonly={scoreReadOnly}
                   onChange={(e) => handleScoreChange(e.target.value)}
                   placeholder="Enter score from 0 to 100"
                   disabled={saving || !isTaken}
-                  className={`${INPUT_CLASS} pr-16 tabular-nums`}
+                  className={`${INPUT_CLASS} pr-16 tabular-nums read-only:bg-sibs-canvas read-only:cursor-default`}
                 />
                 <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center sibs-text-xs font-extrabold text-sibs-muted">
                   / 100
                 </span>
               </div>
               <p className="mt-1.5 sibs-text-xs font-semibold leading-5 text-sibs-navy">
-                Enter the score first. The suggested result is selected automatically.
+                {isSubmittedAssessment
+                  ? recordedScore !== ""
+                    ? "Recorded provisional behavioral score from the completed assessment (read-only). HR review is required."
+                    : "No valid score was recorded for this submission. Review the source assessment; the score is read-only."
+                  : scoreReadOnly
+                    ? "Recorded assessment score (read-only)."
+                    : "Enter the score first. The suggested result is selected automatically."}
               </p>
             </div>
 
-            {hasValidAssessmentScore ? (
+            {(hasValidAssessmentScore || isSubmittedAssessment) ? (
               <DropdownField
                 label="Assessment Result"
                 required
@@ -350,10 +371,20 @@ export default function AssessmentModal({
                 options={ASSESSMENT_RESULT_OPTIONS}
                 placeholder="Select assessment result"
                 searchable={false}
-                disabled={saving}
+                disabled={saving || !hasValidAssessmentScore}
                 zIndex="z-[200]"
               />
             ) : null}
+
+            {isSubmittedAssessment && !recordedDecision && hasValidAssessmentScore && (
+              <p className="text-xs text-sibs-muted">Suggested from the recorded score using the existing assessment rules. Review and confirm before saving.</p>
+            )}
+
+            {hasValidAssessmentScore && assessmentScoreNumber < 30 && (
+              <p className="rounded-[10px] border border-red-100 bg-red-50 p-3 text-xs font-semibold text-red-700">
+                Under the existing assessment rules, saving a score below 30 will mark the candidate as Drop-off automatically and attempt to send a notification email.
+              </p>
+            )}
 
             <div>
               <ModalFieldLabel>Remarks</ModalFieldLabel>
@@ -368,7 +399,8 @@ export default function AssessmentModal({
 
             <div>
               <ModalFieldLabel>Assessment Attachment</ModalFieldLabel>
-              <div className="rounded-[10px] border border-dashed border-sibs-border bg-sibs-surface p-3 transition hover:border-sibs-orange/35 hover:bg-white">
+              {answeredAttachment.required ? <AnsweredAssessmentAttachment attachment={answeredAttachment} disabled={saving} /> : <div className="rounded-[10px] border border-dashed border-sibs-border bg-sibs-surface p-3 transition hover:border-sibs-orange/35 hover:bg-white">
+                {recordedDecision && <SavedAssessmentAttachment key={candidateId} record={currentRecord} candidateId={candidateId} disabled={saving} />}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                   <button
                     type="button"
@@ -380,7 +412,7 @@ export default function AssessmentModal({
                     Choose File
                   </button>
                   <p className="min-w-0 flex-1 truncate sibs-text-xs font-extrabold text-sibs-navy">
-                    {assessmentFile?.name || existingAttachmentName || "No file chosen"}
+                    {assessmentFile?.name || (recordedDecision ? "No replacement selected" : existingAttachmentName || "No file chosen")}
                   </p>
                 </div>
                 <p className="mt-2.5 sibs-text-xs font-semibold leading-5 text-sibs-navy">
@@ -394,10 +426,11 @@ export default function AssessmentModal({
                   onChange={handleFileChange}
                   disabled={saving || !isTaken}
                 />
-              </div>
+              </div>}
             </div>
             </>) : null}
           </div>
+          ) : null}
         </CandidateModalSection>
       </form>
     </CandidatePipelineModalShell>

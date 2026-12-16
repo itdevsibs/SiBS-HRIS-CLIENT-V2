@@ -1174,7 +1174,10 @@ export default function AvailablePositionsPage() {
           payload.locationSite,
         );
 
-        return samePosition && sameLocation && (sameJd || !payload.jdId);
+        const sameStatus = sameText(position.status, payload.status);
+        const sameRecord = formMode !== "edit" ||
+          (editTarget && String(position.id) === String(editTarget.id));
+        return sameRecord && sameStatus && samePosition && sameLocation && (sameJd || !payload.jdId);
       });
     } catch (error) {
       console.error("Verify saved available position error:", error);
@@ -1455,11 +1458,12 @@ export default function AvailablePositionsPage() {
   }
 
   function handleSetStatus(position, nextStatus) {
-    if (!nextStatus) {
+    if (isSaving) return;
+    if (!position?.id || ![activeStatus, inactiveStatus].includes(nextStatus)) {
       openStatusModal(
         "error",
         "Status option missing",
-        "Status option is missing from the database.",
+        "A valid position and Active or Inactive status are required.",
       );
 
       return;
@@ -1470,8 +1474,8 @@ export default function AvailablePositionsPage() {
 
       message:
         nextStatus === activeStatus
-          ? `${position.positionTitle} will be shown in the Public Form and Talent Pool form.`
-          : `${position.positionTitle} will be hidden from applicant-facing forms.`,
+          ? `${position.positionId || ""} — ${position.positionTitle} will be set to Active. Only approved positions are visible to applicants. Approval status will not change.`
+          : `${position.positionId || ""} — ${position.positionTitle} will be hidden from applicant-facing forms. Approval status will not change.`,
 
       confirmLabel: `Set ${nextStatus}`,
 
@@ -1485,14 +1489,25 @@ export default function AvailablePositionsPage() {
             updatedBy: currentUserAuditLabel,
           });
 
-          if (!response?.success) {
+          if (!response?.success || !response.data ||
+              String(response.data.id) !== String(position.id) ||
+              !sameText(response.data.status, nextStatus)) {
             openStatusModal(
               "error",
               "Status not updated",
-              response?.message || "Failed to update position status.",
+              !response?.success ? (response?.message || "Failed to update position status.") :
+                "The server did not confirm the requested status for this position. Refresh and try again.",
             );
 
             return;
+          }
+
+          const savedItem = normalizeAvailablePositionRecord(response.data);
+          setPositionList((prev) => prev.map((item) =>
+            String(item.id) === String(savedItem.id) ? { ...item, ...savedItem } : item,
+          ));
+          if (editTarget && String(editTarget.id) === String(position.id)) {
+            closeFormAfterSave();
           }
 
           await refreshPositions({
@@ -1923,7 +1938,7 @@ export default function AvailablePositionsPage() {
 
                 <p className="mt-1 text-xs font-semibold leading-5 text-sibs-navy/75">
                   Departments and accounts are loaded from the database. Account
-                  choices depend on the selected department. Active positions
+                  choices depend on the selected department. Only Active and Approved positions
                   appear in applicant-facing forms, while Inactive and Archived
                   positions remain unavailable.
                 </p>
@@ -1952,6 +1967,7 @@ export default function AvailablePositionsPage() {
         onRejectRequest={(position) =>
           handleAvailablePositionApproval(position, "reject")
         }
+        onSetStatus={handleSetStatus}
       />
 
       <AvailablePositionsConfirmationModal

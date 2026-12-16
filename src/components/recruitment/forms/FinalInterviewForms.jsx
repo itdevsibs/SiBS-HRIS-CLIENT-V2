@@ -12,6 +12,8 @@ import {
   BarChart3,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ClipboardList,
   ExternalLink,
@@ -20,6 +22,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import CandidatePipelineContext from "../../../services/context/CandidatePipelineContext";
+import { getCandidatePipelineIdentity } from "../../../lib/utils/candidatePipeline/candidatePipelineIdentity";
 
 import {
   deleteFinalInterviewDraft,
@@ -1619,6 +1622,7 @@ function RecruitmentStyleDropdown({
   disabled = false,
   className = "",
   ariaLabel = "Select option",
+  required = false,
 }) {
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -1661,7 +1665,7 @@ function RecruitmentStyleDropdown({
     >
       <button
         type="button"
-        aria-label={ariaLabel}
+        aria-label={required ? `${ariaLabel} (required)` : ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         disabled={disabled}
@@ -1691,6 +1695,7 @@ function RecruitmentStyleDropdown({
         <div
           role="listbox"
           aria-label={ariaLabel}
+          aria-required={required || undefined}
           className="max-h-60 overflow-y-auto py-1.5 sibs-scrollbar"
         >
           {options.length > 0 ? (
@@ -1930,7 +1935,7 @@ function QuestionRatingInput({
         <div>
           <label className="sibs-field-label block">
             Interviewer Rating
-            <span className="ml-1 text-red-500">*</span>
+            <span className="ml-1 text-red-500" aria-hidden="true">*</span>
           </label>
 
           <RecruitmentStyleDropdown
@@ -1940,6 +1945,7 @@ function QuestionRatingInput({
             options={FINAL_INTERVIEW_RATING_OPTIONS}
             placeholder="Select rating"
             ariaLabel="Select interviewer rating"
+            required
             className="mt-1.5"
           />
 
@@ -1980,6 +1986,7 @@ function JobEvaluationSelect({
   value,
   onChange,
   readOnly,
+  required = false,
 }) {
   const dropdownOptions = options.map((option) => ({
     value: option.label,
@@ -1990,6 +1997,7 @@ function JobEvaluationSelect({
     <div className="min-w-0">
       <label className="sibs-field-label block truncate">
         {label}
+        {required && <span className="ml-1 text-red-500" aria-hidden="true">*</span>}
       </label>
 
       <RecruitmentStyleDropdown
@@ -1999,6 +2007,7 @@ function JobEvaluationSelect({
         options={dropdownOptions}
         placeholder={`Select ${label.toLowerCase()}`}
         ariaLabel={`Select ${label.toLowerCase()}`}
+        required={required}
         className="mt-1.5"
       />
     </div>
@@ -2190,7 +2199,9 @@ export default function FinalInterviewForms({ publicMode = false }) {
             ? `/api/candidate-pipeline/public-assessment/${encodeURIComponent(
                 candidateId,
               )}`
-            : `/api/candidate-pipeline/${encodeURIComponent(candidateId)}`,
+            : candidateApplicationIdFromUrl
+              ? `/api/candidate-pipeline/final-interview-candidate/${encodeURIComponent(candidateId)}/${encodeURIComponent(candidateApplicationIdFromUrl)}`
+              : `/api/candidate-pipeline/${encodeURIComponent(candidateId)}`,
           {
             params: publicMode
               ? {
@@ -2284,23 +2295,23 @@ export default function FinalInterviewForms({ publicMode = false }) {
     publicMode,
     requestedViewMode,
     candidateId,
+    candidateApplicationIdFromUrl,
     emailFromUrl,
     submissionId,
     formId,
   ]);
 
   const contextCandidate = useMemo(() => {
-    return safeArray(candidateList).find((candidate) => {
-      return (
-        String(getCandidatePublicId(candidate) || "") ===
-          String(candidateId || "") ||
-        String(candidate.candidateSnapshot?.candidateId || "") ===
-          String(candidateId || "") ||
-        String(getCandidateApplicationId(candidate) || "") ===
-          String(candidateApplicationIdFromUrl || "") ||
-        String(candidate.id || "") === String(candidateApplicationIdFromUrl || "")
-      );
+    const expectedCandidate = cleanText(candidateId).toLowerCase();
+    const expectedApplication = cleanText(candidateApplicationIdFromUrl).toLowerCase();
+    if (!expectedCandidate || expectedCandidate === "—") return undefined;
+    const matches = safeArray(candidateList).filter((candidate) => {
+      const identity = getCandidatePipelineIdentity(candidate);
+      return identity.candidateId === expectedCandidate &&
+        (!expectedApplication || identity.applicationId === expectedApplication ||
+          (!identity.applicationId && identity.recordId === expectedApplication));
     });
+    return matches.length === 1 ? matches[0] : undefined;
   }, [candidateList, candidateId, candidateApplicationIdFromUrl]);
 
   const currentCandidate = useMemo(() => {
@@ -3334,6 +3345,97 @@ export default function FinalInterviewForms({ publicMode = false }) {
     finalInterviewRatingScore,
   ]);
 
+  // The interviewer workflow is complete only when the required sections are answered.
+  // Unchecked duties/competencies are valid (zero points); supplementary AI notes are optional.
+  const overviewComplete = [
+    [educationOptions, JOB_EVALUATION_FIELDS.education],
+    [experienceOptions, JOB_EVALUATION_FIELDS.experience],
+    [locationOptions, JOB_EVALUATION_FIELDS.location],
+  ].every(([options, key]) => Boolean(getSelectedOptionDetail(options, answers[key])));
+  const firstUnansweredStandard = standardQuestionsList.find((q) => !q.isCompleted);
+  const firstUnansweredAi = activeApprovedAiQuestions.find((q, index) => {
+    const questionId = q.questionId || `ai_${index + 1}`;
+    return !cleanText(answers[`ai_q_remarks_${questionId}`]);
+  });
+  const pendingAiCount = activeApprovedAiQuestions.filter((q, index) => {
+    const questionId = q.questionId || `ai_${index + 1}`;
+    return !cleanText(answers[`ai_q_remarks_${questionId}`]);
+  }).length;
+  const workflowLoading = !draftHydrated || publicLoading || databaseFormLoading;
+  const workflowSteps = [
+    {
+      id: "overview",
+      complete: overviewComplete,
+      hint: "Select education, experience and location before continuing.",
+    },
+    {
+      id: "standard",
+      complete: !firstUnansweredStandard,
+      hint: "Rate all standard interview questions before continuing.",
+    },
+    {
+      id: "ai",
+      complete: !resumeIntelLoading && !resumeIntelReviewBusy && !firstUnansweredAi,
+      hint: resumeIntelLoading || resumeIntelReviewBusy
+        ? "Loading AI interview questions…"
+        : `Record a response or interviewer remark for each approved AI question (${activeApprovedAiQuestions.length - pendingAiCount}/${activeApprovedAiQuestions.length}).`,
+    },
+  ];
+  const firstIncompleteStep = workflowSteps.find((step) => !step.complete);
+  const workflowReady = !workflowLoading && !firstIncompleteStep;
+  const activeStepIndex = workspaceTabs.findIndex((tab) => tab.id === activeWorkspaceTab);
+  const currentWorkflowStep = workflowSteps.find((step) => step.id === activeWorkspaceTab);
+  const nextWorkspaceTab = workspaceTabs[activeStepIndex + 1];
+  const previousWorkspaceTab = activeStepIndex > 0 ? workspaceTabs[activeStepIndex - 1] : null;
+
+  function goToWorkspaceTab(tabId) {
+    setActiveWorkspaceTab(tabId);
+    window.requestAnimationFrame(() => forceFinalInterviewScrollToTop());
+  }
+
+  function reviewIncompleteStep(step) {
+    if (!step) return;
+    if (step.id === "standard" && firstUnansweredStandard) {
+      setActiveStandardQuestionKey(firstUnansweredStandard.questionKey);
+    }
+    if (step.id === "ai" && firstUnansweredAi) {
+      const index = activeApprovedAiQuestions.indexOf(firstUnansweredAi);
+      setActiveAiQuestionId(firstUnansweredAi.questionId || `ai_${index + 1}`);
+    }
+    goToWorkspaceTab(step.id);
+  }
+
+  function handleNextWorkspaceStep(event) {
+    // Cancel the click default before React swaps the footer action for the next tab.
+    event?.preventDefault();
+    if (workflowLoading || isSubmitting || requestedViewMode || isSubmittedView) return;
+    if (currentWorkflowStep && !currentWorkflowStep.complete) {
+      reviewIncompleteStep(currentWorkflowStep);
+      return;
+    }
+    if (nextWorkspaceTab) goToWorkspaceTab(nextWorkspaceTab.id);
+  }
+
+  function validateWorkflowSubmission() {
+    // Public assessments retain their existing submission flow and validation.
+    if (publicMode) return true;
+    if (workflowLoading || activeWorkspaceTab !== "summary") return false;
+    if (firstIncompleteStep) {
+      reviewIncompleteStep(firstIncompleteStep);
+      return false;
+    }
+    return true;
+  }
+
+  function handleRequestFinalInterviewSubmission(event) {
+    event.preventDefault();
+    // Internal submissions must originate from the explicit final-step action.
+    if (publicMode || activeWorkspaceTab !== "summary" || isSubmittedView || requestedViewMode || isSubmitting) return;
+    if (!validateWorkflowSubmission()) return;
+    if (!validateQuestionRatings()) return;
+    setSubmitConfirmOpen(true);
+  }
+
   function validateQuestionRatings() {
     if (publicMode) return true;
 
@@ -3379,21 +3481,13 @@ export default function FinalInterviewForms({ publicMode = false }) {
     if (requestedViewMode || publicMode || isSubmitting) return;
     if (!validateQuestionRatings()) return;
 
-    const candidateRecordId = cleanText(
-      currentCandidate?.id ||
-        currentCandidate?.candidatePipelineId ||
-        currentCandidate?.candidate_pipeline_id ||
-        currentCandidate?.recordId ||
-        currentCandidate?.record_id ||
-        effectiveCandidateApplicationId ||
-        candidateId,
-    );
+    const candidateRecordId = cleanText(candidateId);
 
     const databaseSubmissionId = cleanText(
       effectiveSubmissionId || submissionId,
     );
 
-    if (!candidateRecordId || candidateRecordId === "—") {
+    if (!candidateRecordId || candidateRecordId === "—" || !effectiveCandidateApplicationId || effectiveCandidateApplicationId === "—") {
       showStatusModal({
         type: "error",
         title: "Candidate Record Missing",
@@ -3512,8 +3606,9 @@ export default function FinalInterviewForms({ publicMode = false }) {
   async function handleSubmit(e) {
     e.preventDefault();
 
-    if (isSubmittedView) return;
+    if (isSubmittedView || requestedViewMode) return;
     if (isSubmitting) return;
+    if (!validateWorkflowSubmission()) return;
     if (!validateQuestionRatings()) return;
 
     setIsSubmitting(true);
@@ -3904,16 +3999,20 @@ export default function FinalInterviewForms({ publicMode = false }) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (isSubmittedView || isSubmitting) return;
+              // Do not allow implicit form submission (including Enter or a
+              // navigation click) to open the internal confirmation dialog.
+              if (!publicMode || isSubmittedView || requestedViewMode || isSubmitting) return;
+              if (!validateWorkflowSubmission()) return;
               if (!validateQuestionRatings()) return;
-              if (publicMode) {
-                handleSubmit(e);
-              } else {
-                setSubmitConfirmOpen(true);
-              }
+              handleSubmit(e);
             }}
             className="space-y-4 pb-20"
           >
+            {!publicMode && !requestedViewMode && !isSubmittedView && activeWorkspaceTab !== "summary" && (
+              <p className="px-1 text-xs font-medium text-sibs-text-secondary">
+                <span className="font-bold text-red-500" aria-hidden="true">*</span> Required fields
+              </p>
+            )}
             {/* TAB 1: OVERVIEW */}
             {activeWorkspaceTab === "overview" && (
               <div className="space-y-3.5" data-testid="workspace-panel-overview">
@@ -4056,6 +4155,7 @@ export default function FinalInterviewForms({ publicMode = false }) {
                     <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
                       <JobEvaluationSelect
                         label="Education"
+                        required={!publicMode}
                         fieldKey={JOB_EVALUATION_FIELDS.education}
                         options={educationOptions}
                         value={answers[JOB_EVALUATION_FIELDS.education]}
@@ -4064,6 +4164,7 @@ export default function FinalInterviewForms({ publicMode = false }) {
                       />
                       <JobEvaluationSelect
                         label="Experience"
+                        required={!publicMode}
                         fieldKey={JOB_EVALUATION_FIELDS.experience}
                         options={experienceOptions}
                         value={answers[JOB_EVALUATION_FIELDS.experience]}
@@ -4072,6 +4173,7 @@ export default function FinalInterviewForms({ publicMode = false }) {
                       />
                       <JobEvaluationSelect
                         label="Location"
+                        required={!publicMode}
                         fieldKey={JOB_EVALUATION_FIELDS.location}
                         options={locationOptions}
                         value={answers[JOB_EVALUATION_FIELDS.location]}
@@ -4205,6 +4307,21 @@ export default function FinalInterviewForms({ publicMode = false }) {
                   <h2 className="text-sm font-extrabold text-sibs-primary-1">
                     Evaluation Readiness Check
                   </h2>
+                  {!publicMode && !isSubmittedView && !requestedViewMode && (
+                    <div className="mt-3 space-y-2" data-testid="workflow-readiness-check">
+                      {workflowSteps.map((step) => (
+                        <div key={step.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sibs-border bg-sibs-canvas/60 px-4 py-2.5">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                            {step.complete ? <CheckCircle2 size={15} className="shrink-0 text-emerald-600" /> : <AlertCircle size={15} className="shrink-0 text-amber-600" />}
+                            <span>{workspaceTabs.find((tab) => tab.id === step.id)?.label}: {step.complete ? "Complete" : step.hint}</span>
+                          </div>
+                          {!step.complete && (
+                            <button type="button" onClick={() => reviewIncompleteStep(step)} className="rounded-lg border border-sibs-border bg-white px-3 py-1.5 text-xs font-bold text-sibs-primary-1 hover:bg-slate-50">Review</button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sibs-border bg-sibs-canvas/60 px-4 py-3">
                     <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-700">
                       {completedStandardCount >=
@@ -4274,18 +4391,31 @@ export default function FinalInterviewForms({ publicMode = false }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {!isSubmittedView &&
-                  !requestedViewMode &&
-                  !publicMode &&
-                  !allStandardCompleted && (
-                    <span
-                      className="text-[11px] font-bold text-amber-700"
-                      data-testid="submit-readiness-hint"
-                    >
-                      Rate all standard questions ({completedStandardCount}/
-                      {standardQuestionsList.length}) to submit
+                {!isSubmittedView && !requestedViewMode && !publicMode && (
+                  <>
+                    <span className="text-[11px] font-bold text-sibs-muted">
+                      Step {activeStepIndex + 1} of {workspaceTabs.length}
                     </span>
-                  )}
+                    {workflowLoading ? (
+                      <span className="text-[11px] font-bold text-amber-700">Loading evaluation…</span>
+                    ) : currentWorkflowStep && !currentWorkflowStep.complete ? (
+                      <span className="text-[11px] font-bold text-amber-700" data-testid="submit-readiness-hint">{currentWorkflowStep.hint}</span>
+                    ) : activeWorkspaceTab === "summary" && firstIncompleteStep ? (
+                      <span className="text-[11px] font-bold text-amber-700" data-testid="submit-readiness-hint">Complete the remaining sections before submitting.</span>
+                    ) : null}
+                    {previousWorkspaceTab && (
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => goToWorkspaceTab(previousWorkspaceTab.id)}
+                        data-testid="previous-workspace-step-btn"
+                        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-sibs-border bg-white px-3.5 text-xs font-bold text-sibs-primary-1 transition hover:bg-sibs-canvas disabled:opacity-50"
+                      >
+                        <ChevronLeft size={15} /> Previous Step
+                      </button>
+                    )}
+                  </>
+                )}
 
                 {isSubmittedView ? (
                   !publicMode &&
@@ -4306,11 +4436,35 @@ export default function FinalInterviewForms({ publicMode = false }) {
                       )}
                     </button>
                   )
+                ) : !requestedViewMode && !publicMode && activeWorkspaceTab !== "summary" ? (
+                  <button
+                    key="next-workspace-step"
+                    type="button"
+                    disabled={isSubmitting || workflowLoading || !currentWorkflowStep?.complete}
+                    onClick={handleNextWorkspaceStep}
+                    data-testid="next-workspace-step-btn"
+                    className="sibs-modal-btn-primary gap-2 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Next Step <ChevronRight size={15} />
+                  </button>
+                ) : !requestedViewMode && !publicMode && !workflowReady ? (
+                  <button
+                    key="review-incomplete-workspace-step"
+                    type="button"
+                    disabled={isSubmitting || workflowLoading || !firstIncompleteStep}
+                    onClick={() => reviewIncompleteStep(firstIncompleteStep)}
+                    data-testid="review-incomplete-workspace-step-btn"
+                    className="sibs-modal-btn-primary gap-2 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Review Required Steps <ChevronRight size={15} />
+                  </button>
                 ) : !requestedViewMode ? (
                   <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    aria-disabled={!allStandardCompleted || isSubmitting}
+                    key="submit-final-interview"
+                    type={publicMode ? "submit" : "button"}
+                    onClick={publicMode ? undefined : handleRequestFinalInterviewSubmission}
+                    disabled={isSubmitting || (!publicMode && !workflowReady)}
+                    aria-disabled={!allStandardCompleted || isSubmitting || (!publicMode && !workflowReady)}
                     data-testid="submit-final-interview-btn"
                     className={
                       allStandardCompleted
@@ -4335,10 +4489,11 @@ export default function FinalInterviewForms({ publicMode = false }) {
       </div>
 
       <ConfirmModal
-        open={submitConfirmOpen}
+        open={submitConfirmOpen && !publicMode && activeWorkspaceTab === "summary" && workflowReady && !isSubmittedView && !requestedViewMode}
         onClose={() => setSubmitConfirmOpen(false)}
         onConfirm={() => {
           setSubmitConfirmOpen(false);
+          if (publicMode || activeWorkspaceTab !== "summary" || !workflowReady) return;
           handleSubmit({ preventDefault: () => {} });
         }}
         loading={isSubmitting}

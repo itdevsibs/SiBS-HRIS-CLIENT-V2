@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import PaginationTable from "@/services/pagination/PaginationTable";
 import { useMemo, useState } from "react";
 import { CalendarDays, CheckCircle2, Clock3, UserX, Users } from "lucide-react";
@@ -88,7 +89,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
             </p>
           </div>
           <div className="rounded-xl border border-sibs-border bg-sibs-surface px-3 py-2 text-xs font-bold text-sibs-navy">
-            NHO Date: <span className="text-sibs-orange font-extrabold">{simulatedCurrentDate}</span>
+            NHO Date: <span className="text-sibs-orange font-extrabold">{formatNhoDate(simulatedCurrentDate)}</span>
           </div>
         </div>
 
@@ -149,7 +150,7 @@ function NHOAttendanceView({ onOpenAttendanceModal, onOpenDetails }) {
                         <div className="text-[11px] text-sibs-muted">{app.account}</div>
                       </td>
                       <td className="px-3 py-3 font-bold text-slate-800 tabular-nums">
-                        {app.scheduledNhoDate}
+                        {formatNhoDate(app.scheduledNhoDate)}
                       </td>
                       <td className="px-3 py-3">
                         <span

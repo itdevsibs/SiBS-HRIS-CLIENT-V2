@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { createPortal } from "react-dom";
 import { ModalShell, StatusFilterTabs } from "@/components/ui";
 import { useState } from "react";
@@ -58,7 +59,7 @@ function NHOApplicantDetails({
     icon={FileCheck}
     title={applicant.fullName}
     badge={applicant.applicantNumber}
-    subtitle={applicant.position + " • " + applicant.department + " (" + applicant.account + ") • NHO: " + applicant.scheduledNhoDate}
+    subtitle={applicant.position + " • " + applicant.department + " (" + applicant.account + ") • NHO: " + formatNhoDate(applicant.scheduledNhoDate)}
     headerMeta={<span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 sibs-text-micro font-bold text-white">{applicant.outcome}</span>}
     maxWidth="max-w-[1600px]"
     className="h-[94dvh] !max-h-[94dvh]"
@@ -118,7 +119,7 @@ function NHOApplicantDetails({
                     {applicant.attendance}
                   </div>
                   <span className="text-[11px] text-slate-500">
-                    Scheduled: {applicant.scheduledNhoDate}
+                    Scheduled: {formatNhoDate(applicant.scheduledNhoDate)}
                   </span>
                 </div>
 
@@ -130,7 +131,7 @@ function NHOApplicantDetails({
                     {applicant.physicalClearance}
                   </div>
                   <span className="text-[11px] text-slate-500">
-                    {applicant.clearedDate ? `Cleared on ${applicant.clearedDate}` : "4 Majors Incomplete"}
+                    {applicant.clearedDate ? `Cleared on ${formatNhoDate(applicant.clearedDate)}` : "4 Majors Incomplete"}
                   </span>
                 </div>
 
@@ -156,7 +157,7 @@ function NHOApplicantDetails({
                     </span>
                   </div>
                   <span className="text-[11px] text-slate-500 block truncate mt-0.5">
-                    {applicant.orientationStatus === "Completed" ? `${applicant.orientationCompletedAt || "Completed"} \u2022 Signed` : `Slide ${applicant.orientationCurrentSlide || 1}/7 in progress`}
+                    {applicant.orientationStatus === "Completed" ? `${formatNhoDate(applicant.orientationCompletedAt, "Completed")} \u2022 Signed` : `Slide ${applicant.orientationCurrentSlide || 1}/7 in progress`}
                   </span>
                 </div>
 
@@ -177,7 +178,7 @@ function NHOApplicantDetails({
                     14-Day Non-Major Deadline
                   </span>
                   <div className="text-base font-bold text-sibs-navy mt-1">
-                    {applicant.nonMajorDeadlineDate || "Not Started"}
+                    {formatNhoDate(applicant.nonMajorDeadlineDate, "Not Started")}
                   </div>
                   <span className="text-[11px] text-slate-500">
                     {applicant.nonMajorDeadlineDate ? "Calculated from clearance" : "Awaiting physical clearance"}
@@ -253,7 +254,7 @@ function NHOApplicantDetails({
                     </div>
                     <div><strong>Modules Reviewed:</strong> {applicant.orientationSlidesViewed?.length || 7} / 7 Interactive Slides (100%)</div>
                     <div><strong>Policy Agreement:</strong> {applicant.orientationAcknowledged ? "Signed & Confirmed" : "Pending Signature"}</div>
-                    <div><strong>Completed Timestamp:</strong> {applicant.orientationCompletedAt || "2026-10-09 11:20 AM"}</div>
+                    <div><strong>Completed Timestamp:</strong> {formatNhoDate(applicant.orientationCompletedAt || "2026-10-09 11:20 AM")}</div>
                   </div>
                 </div>
 
@@ -262,7 +263,7 @@ function NHOApplicantDetails({
                     NHO Administrative Milestones
                   </h4>
                   <div className="space-y-1.5 text-slate-700">
-                    <div><strong>Invitation Sent:</strong> {applicant.invitationSentDate} (7+ days notice validated)</div>
+                    <div><strong>Invitation Sent:</strong> {formatNhoDate(applicant.invitationSentDate)} (7+ days notice validated)</div>
                     <div><strong>Kronos ID:</strong> {applicant.officialKronosId || "Not provisioned yet"}</div>
                     <div><strong>WFM Seat:</strong> {applicant.wfmStatus === "Assigned" ? `${applicant.wfmProductionWing} \u2014 Seat ${applicant.wfmSeatNumber}` : applicant.wfmStatus || "Pending"}</div>
                     <div><strong>Handoff Status:</strong> {applicant.handoffStatus}</div>
@@ -314,10 +315,10 @@ function NHOApplicantDetails({
                         </div>
                         <p className="text-[11px] text-slate-500">{item.desc}</p>
                         {doc.fileName && <div className="text-[11px] text-slate-600 font-mono">
-                            File: {doc.fileName} {doc.fileSize ? `(${doc.fileSize})` : ""} • Submitted: {doc.submittedDate || "Session"}
+                            File: {doc.fileName} {doc.fileSize ? `(${doc.fileSize})` : ""} • Submitted: {formatNhoDate(doc.submittedDate, "Session")}
                           </div>}
                         {doc.verifiedBy && <span className="text-[10px] text-green-700 font-medium block">
-                            Verified on {doc.verifiedDate} by {doc.verifiedBy}
+                            Verified on {formatNhoDate(doc.verifiedDate)} by {doc.verifiedBy}
                           </span>}
                         {doc.correctionRemarks && <span className="text-[10px] text-red-600 font-medium block">
                             Correction Note: {doc.correctionRemarks}
@@ -376,7 +377,7 @@ function NHOApplicantDetails({
                   </div>
                   {applicant.orientationCompletedAt && <div className="text-right">
                       <span className="text-[10px] uppercase font-bold text-slate-400 block">Completed On</span>
-                      <span className="text-xs font-bold text-sibs-navy">{applicant.orientationCompletedAt}</span>
+                      <span className="text-xs font-bold text-sibs-navy">{formatNhoDate(applicant.orientationCompletedAt)}</span>
                     </div>}
                 </div>
 
@@ -536,10 +537,10 @@ function NHOApplicantDetails({
                 </div>
                 <div className="text-right">
                   <div className="text-sm font-bold text-sibs-navy">
-                    {applicant.nonMajorDeadlineDate || "Not Established"}
+                    {formatNhoDate(applicant.nonMajorDeadlineDate, "Not Established")}
                   </div>
                   <span className="text-[10px] text-slate-400">
-                    {applicant.clearedDate ? `Cleared: ${applicant.clearedDate}` : "Awaiting Clearance"}
+                    {applicant.clearedDate ? `Cleared: ${formatNhoDate(applicant.clearedDate)}` : "Awaiting Clearance"}
                   </span>
                 </div>
               </div>
@@ -548,7 +549,7 @@ function NHOApplicantDetails({
                 {applicant.documents.filter((d) => !d.isMajor && !d.isEssentialAgreement).map((d) => <div key={d.id} className="p-3 bg-white border border-sibs-border rounded-xl flex items-center justify-between gap-3">
                     <div>
                       <span className="font-bold text-sibs-navy text-xs block">{d.name}</span>
-                      <span className="text-[11px] text-slate-500">{d.category} • Due: {d.dueDate}</span>
+                      <span className="text-[11px] text-slate-500">{d.category} • Due: {formatNhoDate(d.dueDate)}</span>
                       {d.fileName && <span className="text-[10px] text-slate-400 block">File: {d.fileName}</span>}
                     </div>
                     <div className="flex items-center gap-2">
@@ -580,7 +581,7 @@ function NHOApplicantDetails({
                 {applicant.auditLogs.map((log) => <div key={log.id} className="p-3 bg-white border border-sibs-border rounded-xl space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-bold text-sibs-navy">{log.action}</span>
-                      <span className="text-slate-400 font-mono text-[10px]">{log.timestamp}</span>
+                      <span className="text-slate-400 font-mono text-[10px]">{formatNhoDate(log.timestamp)}</span>
                     </div>
                     <p className="text-slate-600 leading-normal">{log.details}</p>
                     <div className="text-[10px] text-slate-400 pt-1">

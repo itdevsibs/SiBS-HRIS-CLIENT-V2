@@ -1,3 +1,4 @@
+import SelectDropdown from "@/components/ui/SelectDropdown";
 import { useState } from "react";
 import { Plus, Trash2, GraduationCap } from "lucide-react";
 import { NHO_QUIZ_QUESTIONS, NHO_QUIZ_STAGES } from "./nhoInitialData";
@@ -45,11 +46,17 @@ function OrientationQuizEditor({ config, onChange }) {
         <label className="sm:col-span-2 text-xs font-semibold text-sibs-navy">Part title
           <input className={`${field} mt-1`} value={stage.title} onChange={(e) => onChange({ ...config, quizStages: stages.map((s) => s.id === stage.id ? { ...s, title: e.target.value } : s) })} />
         </label>
-        <label className="text-xs font-semibold text-sibs-navy">Show this part’s quiz after slide
-          <select className={`${field} mt-1`} value={stage.triggerAfterSlide} onChange={(e) => onChange({ ...config, quizStages: stages.map((s) => s.id === stage.id ? { ...s, triggerAfterSlide: Number(e.target.value) } : s) })}>
-            {config.slides.map((slide) => <option key={slide.num} value={slide.num}>{slide.num}. {slide.title}</option>)}
-          </select>
-        </label>
+        <div className="space-y-1 text-xs font-semibold text-sibs-navy">Show this part’s quiz after slide
+          <SelectDropdown
+            label="Show this part’s quiz after slide"
+            hideLabel
+            value={String(stage.triggerAfterSlide)}
+            options={config.slides.map((slide) => ({ value: slide.num, label: `${slide.num}. ${slide.title}` }))}
+            onChange={(value) => onChange({ ...config, quizStages: stages.map((s) => s.id === stage.id ? { ...s, triggerAfterSlide: Number(value) } : s) })}
+            clearable={false}
+            placeholder="Show this part’s quiz after slide"
+          />
+        </div>
         <label className="text-xs font-semibold text-sibs-navy">Number of questions in this part
           <input className={`${field} mt-1`} type="number" min={1} max={50} value={partQuestions.length} onChange={(e) => setQuestionCount(Number(e.target.value))} />
         </label>
@@ -59,11 +66,17 @@ function OrientationQuizEditor({ config, onChange }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-xs font-bold text-sibs-navy">Question {index + 1}</h4>
             <div className="flex items-center gap-2">
-              <label className="text-xs text-slate-600">Move to
-                <select className="ml-2 border border-slate-300 rounded-lg p-1.5 text-xs" aria-label={`Move question ${index + 1} to part`} value={q.stageId} onChange={(e) => updateQuestion(q.id, { stageId: Number(e.target.value) })}>
-                  {stages.map((s, i) => <option key={s.id} value={s.id}>Part {i + 1}</option>)}
-                </select>
-              </label>
+              <div className="flex items-center gap-2 text-xs text-slate-600 min-w-[160px]">Move to
+                <SelectDropdown
+                  label={`Move question ${index + 1} to part`}
+                  hideLabel
+                  value={String(q.stageId)}
+                  options={stages.map((s, i) => ({ value: s.id, label: `Part ${i + 1}` }))}
+                  onChange={(value) => updateQuestion(q.id, { stageId: Number(value) })}
+                  clearable={false}
+                  placeholder="Move question to part"
+                />
+              </div>
               <button type="button" disabled={partQuestions.length <= 1} aria-label={`Delete question ${index + 1}`} onClick={() => updateQuestions(questions.filter((item) => item.id !== q.id))} className="p-2 text-red-700 disabled:opacity-30"><Trash2 className="w-4 h-4" /></button>
             </div>
           </div>

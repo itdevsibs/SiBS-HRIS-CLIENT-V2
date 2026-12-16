@@ -232,6 +232,7 @@ export default function PositionFormModal({
   canApproveAvailablePositions = false,
   onApproveRequest,
   onRejectRequest,
+  onSetStatus,
 }) {
   const isEditMode = mode === "edit";
 
@@ -294,6 +295,13 @@ export default function PositionFormModal({
   const showApprovalActions = isEditMode && isViewMode && isForApproval;
 
   const showEditButton = isEditMode && isViewMode && !isForApproval;
+
+  // Availability is independent of approval and the JD/account mapping.
+  const currentStatus = normalizeText(position?.status);
+  const nextAvailabilityStatus = currentStatus === "active" ? "Inactive" :
+    currentStatus === "inactive" ? "Active" : null;
+  const showAvailabilityAction = isEditMode && isViewMode && isApproved &&
+    Boolean(position?.id && nextAvailabilityStatus && onSetStatus);
 
   const approvalActionsDisabled = Boolean(
     isSaving || !canApproveAvailablePositions || !approvalRequestId,
@@ -1030,6 +1038,18 @@ export default function PositionFormModal({
                 </>
               ) : null}
 
+              {showAvailabilityAction ? (
+                <button
+                  type="button"
+                  onClick={() => onSetStatus(position, nextAvailabilityStatus)}
+                  disabled={isSaving}
+                  className="sibs-modal-btn-secondary"
+                >
+                  {nextAvailabilityStatus === "Inactive" ? <XCircle size={13} /> : <CheckCircle2 size={13} />}
+                  <span>Set {nextAvailabilityStatus}</span>
+                </button>
+              ) : null}
+
               {showEditButton ? (
                 <button
                   type="button"
@@ -1042,7 +1062,7 @@ export default function PositionFormModal({
                 </button>
               ) : null}
 
-              {isEditMode ? (
+              {isEditMode && !isViewMode ? (
                 <button
                   type="button"
                   onClick={handleCancelEdit}

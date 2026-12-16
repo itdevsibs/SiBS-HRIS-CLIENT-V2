@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import useOfferApprovalDocument from "../../../hooks/offers/useOfferApprovalDocument";
 import {
   ArrowRight,
   Check,
@@ -19,7 +19,6 @@ import {
   formatOfferVersionDate,
   getOfferEvaluationScores,
   getOfferHistory,
-  hasOfferApproverSignature,
 } from "../../../lib/utils/offers/offerEvaluationHistory";
 import { useOffers } from "../../../services/context/OffersContext";
 function cleanText(value) {
@@ -165,7 +164,7 @@ export default function OfferDetailsModal({ open, offer, onClose }) {
     setSelectedOffer,
   } = useOffers();
 
-  const navigate = useNavigate();
+  const { openApprovalDocument, openingApprovalDocument } = useOfferApprovalDocument(openStatusModal);
 
   const historySectionRef = useRef(null);
   const [revisedBasicPay, setRevisedBasicPay] = useState("");
@@ -306,14 +305,6 @@ export default function OfferDetailsModal({ open, offer, onClose }) {
   const canReviewOffer =
     approvalStatus === "For Review" && isAuthorizedApprover;
 
-  const approverSignatureUploaded = hasOfferApproverSignature({
-    ...(offer || {}),
-    offerVersions:
-      loadedOfferVersions.length > 0
-        ? loadedOfferVersions
-        : offer?.offerVersions || offer?.offer_versions || [],
-  });
-
   const responseStatus =
     latestOfferVersion?.candidateResponse ||
     offer.offerResponseStatus ||
@@ -334,7 +325,7 @@ export default function OfferDetailsModal({ open, offer, onClose }) {
     cleanText(responseStatus).toLowerCase(),
   );
   const isProcessingApproval = Boolean(isSubmittingApproval);
-  const isBusy = savingRevision || isProcessingApproval;
+  const isBusy = savingRevision || isProcessingApproval || openingApprovalDocument || Boolean(approvalAction);
   function handleClose() {
     if (isBusy) return;
     onClose?.();
@@ -344,42 +335,8 @@ export default function OfferDetailsModal({ open, offer, onClose }) {
       return;
     }
 
-    if (status === "Approved" && !approverSignatureUploaded) {
-      const pipelineId =
-        offer.candidatePipelineId ||
-        offer.candidate_pipeline_id ||
-        offer.dbId ||
-        offer.id;
-
-      const currentVersionNumber = Math.max(
-        Number(
-          latestOfferVersion?.versionNumber ||
-            latestOfferVersion?.version_number ||
-            offer.offerVersion ||
-            offer.offer_version ||
-            1,
-        ) || 1,
-        1,
-      );
-
-      if (!pipelineId) {
-        openStatusModal?.({
-          type: "error",
-          title: "Employment Offer Not Found",
-          message:
-            "The Candidate Pipeline record for this Employment Offer could not be found.",
-        });
-        return;
-      }
-
-      onClose?.();
-      navigate(
-        `/recruitment/offers/document/${encodeURIComponent(
-          pipelineId,
-        )}/${encodeURIComponent(
-          currentVersionNumber,
-        )}?approval=1`,
-      );
+    if (status === "Approved") {
+      await openApprovalDocument(offer, onClose);
       return;
     }
 
@@ -391,9 +348,6 @@ export default function OfferDetailsModal({ open, offer, onClose }) {
           result?.message ||
             `Unable to ${status === "Approved" ? "approve" : "decline"} the offer.`,
         );
-      }
-      if (status === "Approved") {
-        onClose?.();
       }
     } catch (error) {
       openStatusModal?.({
@@ -745,12 +699,12 @@ export default function OfferDetailsModal({ open, offer, onClose }) {
                   onClick={() => handleOfferApproval("Approved")}
                   className="inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-sibs-navy px-4 text-xs font-extrabold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {approvalAction === "Approved" ? (
+                  {openingApprovalDocument ? (
                     <Loader2 size={15} className="animate-spin" />
                   ) : (
                     <Check size={15} className="text-sibs-orange" />
                   )}
-                  {approvalAction === "Approved" ? "Approving..." : "Approve"}
+                  {openingApprovalDocument ? "Opening Contract..." : "Approve"}
                 </button>
               </>
             ) : null}

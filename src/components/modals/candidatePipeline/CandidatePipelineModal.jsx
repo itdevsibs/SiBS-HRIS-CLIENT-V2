@@ -1,3 +1,7 @@
+import { useAnsweredAssessmentAttachment } from "../../../lib/utils/candidatePipeline/useAnsweredAssessmentAttachment";
+import AnsweredAssessmentAttachment, { SavedAssessmentAttachment } from "./AnsweredAssessmentAttachment";
+import { useCurrentAssessmentRecord } from "../../../lib/utils/candidatePipeline/useCurrentAssessmentRecord";
+import { getRecordedAssessmentScore, getRecordedAssessmentReviewDecision, getSuggestedAssessmentResult, getInitialAssessmentResult, isSubmittedOnlineAssessment } from "../../../lib/utils/candidatePipeline/submittedAssessmentScore";
 import {
   requiresManualNhoEmploymentStartDate,
   minimumManualNhoEmploymentStartDate,
@@ -114,7 +118,7 @@ import {
   mergeCandidatePipelineRecord,
 } from "../../../lib/utils/candidatePipeline/candidatePipelineIdentity";
 
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useCandidatePipeline } from "../../../services/context/CandidatePipelineContext";
 import { useUser } from "../../../services/context/UserContext";
 import GetAssessmentTimelineFiles from "../../../lib/utils/candidatePipeline/react-utils/GetAssessmentTimelineFiles";
@@ -794,8 +798,6 @@ const ALL_REQUIREMENTS = PRE_EMPLOYMENT_REQUIREMENT_GROUPS.flatMap(
 
 const ASSESSMENT_STATUS_OPTIONS = ["Pending", "Taken"];
 const ASSESSMENT_FAILURE_THRESHOLD = 30;
-const ASSESSMENT_FAILURE_RESULT = "Assessment Not Fit";
-const ASSESSMENT_PASS_RESULT = "Assessment Fit";
 
 const ASSESSMENT_RESULT_OPTIONS = [
   "Assessment Fit",
@@ -810,36 +812,10 @@ const ASSESSMENT_STATUS_DROPDOWN_OPTIONS = ASSESSMENT_STATUS_OPTIONS.map(
   }),
 );
 
-const ASSESSMENT_RESULT_DROPDOWN_OPTIONS = [
-  {
-    value: "",
-    label: "Select assessment result",
-  },
-  ...ASSESSMENT_RESULT_OPTIONS.map((option) => ({
-    value: option,
-    label: option,
-  })),
-];
+const ASSESSMENT_RESULT_DROPDOWN_OPTIONS = ASSESSMENT_RESULT_OPTIONS.map(
+  (option) => ({ value: option, label: option }),
+);
 
-function getSuggestedAssessmentResult(scoreValue) {
-  const cleanScore = cleanText(scoreValue);
-
-  if (cleanScore === "") return "";
-
-  const numericScore = Number(cleanScore);
-
-  if (
-    !Number.isFinite(numericScore) ||
-    numericScore < 0 ||
-    numericScore > 100
-  ) {
-    return "";
-  }
-
-  return numericScore < ASSESSMENT_FAILURE_THRESHOLD
-    ? ASSESSMENT_FAILURE_RESULT
-    : ASSESSMENT_PASS_RESULT;
-}
 
 function safeJsonParseValue(value, fallback = null) {
   if (!value) return fallback;
@@ -2680,9 +2656,11 @@ function FormDropdown({
     };
   }, [open, options.length]);
   useEffect(() => {
+    if (!open || disabled) return undefined;
+
     function closeDropdown() {
       if (isControlled) {
-        onOpenDropdownChange("");
+        onOpenDropdownChange((current) => current === dropdownId ? "" : current);
         return;
       }
 
@@ -2703,14 +2681,14 @@ function FormDropdown({
       }
     }
 
-    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handleClickOutside, true);
     document.addEventListener("keydown", handleEscape);
 
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("pointerdown", handleClickOutside, true);
       document.removeEventListener("keydown", handleEscape);
     };
-  }, [isControlled, onOpenDropdownChange]);
+  }, [open, disabled, isControlled, dropdownId, onOpenDropdownChange]);
 
   function handleToggle() {
     if (disabled) return;
@@ -2728,7 +2706,7 @@ function FormDropdown({
   }
 
   function handleSelect(option) {
-    if (disabled) return;
+    if (disabled || !open || option.disabled) return;
 
     onChange?.(option.value);
 
@@ -2741,7 +2719,7 @@ function FormDropdown({
   }
 
   return (
-    <label className="block">
+    <div className="block">
       {label && (
         <span className="text-xs font-extrabold uppercase tracking-wide text-sibs-navy">
           {label}
@@ -2753,6 +2731,9 @@ function FormDropdown({
           type="button"
           disabled={disabled}
           onClick={handleToggle}
+          aria-label={label}
+          aria-expanded={open && !disabled}
+          aria-haspopup="listbox"
           className={`flex h-11 w-full items-center justify-between gap-3 rounded-[10px] border bg-white px-4 text-left text-sm font-bold shadow-sm outline-none transition ${
             open
               ? "border-sibs-orange ring-4 ring-sibs-orange/10"
@@ -2780,11 +2761,13 @@ function FormDropdown({
         </button>
 
         <div
+          inert={!open || disabled}
+          aria-hidden={!open || disabled}
           className={`sibs-animated-dropdown absolute left-0 z-[99999] w-full ${
             openUpward
               ? "bottom-[calc(100%+8px)] sibs-animated-dropdown-up"
               : "top-[calc(100%+8px)]"
-          } ${open && !disabled ? "open" : "closed"}`}
+          } ${open && !disabled ? "open" : "closed pointer-events-none"}`}
         >
           <div className="sibs-animated-dropdown-inner">
             <div className="sibs-animated-dropdown-box max-h-[260px] overflow-hidden rounded-[10px] border border-sibs-border bg-white shadow-[0_18px_45px_rgba(15,23,42,0.16)]">
@@ -2796,8 +2779,9 @@ function FormDropdown({
                     <button
                       key={option.value}
                       type="button"
+                      disabled={Boolean(option.disabled)}
                       onClick={() => handleSelect(option)}
-                      className={`flex min-h-[44px] w-full items-center px-4 text-left text-sm font-semibold transition ${
+                      className={`flex min-h-[44px] w-full items-center px-4 text-left text-sm font-semibold transition disabled:cursor-default disabled:opacity-70 ${
                         active
                           ? "bg-sibs-cream-light text-sibs-orange"
                           : "bg-white text-sibs-navy hover:bg-sibs-surface hover:text-sibs-orange"
@@ -2812,7 +2796,7 @@ function FormDropdown({
           </div>
         </div>
       </div>
-    </label>
+    </div>
   );
 }
 
@@ -3609,6 +3593,15 @@ function UpdateAssessmentModal({
   const [errorMessage, setErrorMessage] = useState("");
   const [openAssessmentDropdown, setOpenAssessmentDropdown] = useState("");
 
+  const { record: currentRecord, loading: assessmentLoading, error: assessmentLoadError } = useCurrentAssessmentRecord(open, candidateId);
+  const isSubmittedAssessment = isSubmittedOnlineAssessment(currentRecord || {});
+  const answeredAttachment = useAnsweredAssessmentAttachment(open, candidateId, currentRecord, isSubmittedAssessment);
+  const attachmentPending = answeredAttachment.required && !answeredAttachment.file;
+  const recordedScore = getRecordedAssessmentScore(currentRecord || {});
+  const recordedDecision = getRecordedAssessmentReviewDecision(currentRecord || {});
+  const initialResult = getInitialAssessmentResult(currentRecord || {});
+  const scoreReadOnly = isSubmittedAssessment || recordedScore !== "";
+
   const assessmentScoreNumber = Number(assessmentScore);
   const hasValidAssessmentScore = Boolean(
     assessmentStatus === "Taken" &&
@@ -3624,32 +3617,24 @@ function UpdateAssessmentModal({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !currentRecord) return;
 
     const existingStatus =
-      candidate?.assessmentStatus || candidate?.assessment_status || "";
+      currentRecord.assessmentStatus || currentRecord.assessment_status || "";
 
     const initialStatus =
       cleanText(existingStatus).toLowerCase() === "taken"
         ? "Taken"
         : "Pending";
 
-    /*
-     * Each Update Assessment session is a NEW assessment entry.
-     *
-     * Never preload assessmentScore / assessmentResult from the candidate
-     * record. Those values belong to the previous assessment attempt and stay
-     * available only in the candidate history/timeline.
-     *
-     * HR must select Taken and enter a fresh score. The result will then be
-     * suggested from that newly-entered score by handleAssessmentScoreChange().
-     */
+    // A freshly submitted online assessment already has a server-recorded score.
+    // Preserve saved reviews; otherwise preselect the existing score suggestion.
     setAssessmentStatus(initialStatus);
-    setAssessmentScore("");
-    setAssessmentResult("");
+    setAssessmentScore(recordedScore);
+    setAssessmentResult(initialResult);
     setAssessmentRemarks(
-      candidate?.assessmentRemarks ||
-        candidate?.assessment_remarks ||
+      currentRecord.assessmentRemarks ||
+        currentRecord.assessment_remarks ||
         "",
     );
     setAssessmentFile(null);
@@ -3657,17 +3642,15 @@ function UpdateAssessmentModal({
     setOpenAssessmentDropdown("");
   }, [
     open,
-    candidate?.id,
-    candidate?.candidateId,
-    candidate?.assessmentStatus,
-    candidate?.assessment_status,
-    candidate?.assessmentRemarks,
-    candidate?.assessment_remarks,
+    currentRecord,
+    recordedScore,
+    initialResult,
   ]);
 
   if (!open) return null;
 
   function handleAssessmentScoreChange(value) {
+    if (scoreReadOnly) return;
     const cleanValue = cleanText(value);
 
     if (cleanValue === "") {
@@ -3701,7 +3684,7 @@ function UpdateAssessmentModal({
     event.preventDefault();
     event.stopPropagation();
 
-    if (assessmentStatus !== "Taken") return;
+    if (!currentRecord || assessmentLoading || assessmentLoadError || assessmentStatus !== "Taken" || attachmentPending || isSaving) return;
 
     const resolvedCandidateId = cleanText(candidateId);
 
@@ -3772,9 +3755,8 @@ function UpdateAssessmentModal({
       formData.append("actionNotes", actionNotes);
       formData.append("action_notes", actionNotes);
 
-      if (assessmentFile) {
-        formData.append("assessmentFile", assessmentFile, assessmentFile.name);
-      }
+      const fileToSave = answeredAttachment.required ? answeredAttachment.file : assessmentFile;
+      if (fileToSave) formData.append("assessmentFile", fileToSave, fileToSave.name);
 
       const response = await api.post(
         `/api/candidate-pipeline/${encodeURIComponent(
@@ -3841,11 +3823,11 @@ function UpdateAssessmentModal({
       >
         Cancel
       </CandidateModalSecondaryButton>
-      {hasValidAssessmentScore ? (
+      {currentRecord && hasValidAssessmentScore ? (
         <CandidateModalPrimaryButton
           type="submit"
           form="candidate-inline-assessment-form"
-          disabled={isSaving}
+          disabled={isSaving || !assessmentResult || attachmentPending}
           className="min-w-[140px]"
         >
           {isSaving ? <Loader2 size={15} className="animate-spin" /> : <ClipboardCheck size={15} />}
@@ -3880,8 +3862,13 @@ function UpdateAssessmentModal({
 
         <CandidateModalSection
           title="Assessment Details"
-          subtitle="Enter a fresh assessment result for this assessment attempt."
+          subtitle={isSubmittedAssessment ? "Review the submitted online assessment and confirm the assessment result." : "Enter a fresh assessment result for this assessment attempt."}
         >
+          {assessmentLoading ? (
+            <div role="status" className="flex items-center gap-2 py-4 text-sm text-sibs-muted"><Loader2 size={16} className="animate-spin" /> Loading current assessment result...</div>
+          ) : assessmentLoadError ? (
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{assessmentLoadError}</p>
+          ) : currentRecord ? (
           <div className="space-y-4">
             <FormDropdown
               label="Assessment Status"
@@ -3898,6 +3885,9 @@ function UpdateAssessmentModal({
                 if (value !== "Taken") {
                   setAssessmentResult("");
                   setAssessmentScore("");
+                } else if (scoreReadOnly || initialResult) {
+                  setAssessmentScore(recordedScore);
+                  setAssessmentResult(initialResult);
                 }
               }}
             />
@@ -3915,6 +3905,8 @@ function UpdateAssessmentModal({
                 step="0.01"
                 inputMode="decimal"
                 value={assessmentScore}
+                readOnly={scoreReadOnly}
+                aria-readonly={scoreReadOnly}
                 disabled={isSaving || assessmentStatus !== "Taken"}
                 onChange={(event) =>
                   handleAssessmentScoreChange(event.target.value)
@@ -3922,15 +3914,21 @@ function UpdateAssessmentModal({
                 onWheel={handleAssessmentScoreWheel}
                 onKeyDown={handleAssessmentScoreKeyDown}
                 placeholder="Enter score from 0 to 100"
-                className="mt-2 h-11 w-full rounded-[10px] border border-sibs-border bg-white px-3 text-sm font-bold text-sibs-navy outline-none transition [appearance:textfield] placeholder:text-sibs-muted focus:border-sibs-orange disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                className="mt-2 h-11 w-full rounded-[10px] border border-sibs-border bg-white read-only:bg-sibs-canvas read-only:cursor-default px-3 text-sm font-bold text-sibs-navy outline-none transition [appearance:textfield] placeholder:text-sibs-muted focus:border-sibs-orange disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               />
 
               <p className="mt-1 text-xs font-semibold leading-5 text-sibs-tertiary-5">
-                Enter the score first. The suggested result is selected automatically.
+                {isSubmittedAssessment
+                  ? recordedScore !== ""
+                    ? "Recorded provisional behavioral score from the completed assessment (read-only). HR review is required."
+                    : "No valid score was recorded for this submission. Review the source assessment; the score is read-only."
+                  : scoreReadOnly
+                    ? "Recorded assessment score (read-only)."
+                    : "Enter the score first. The suggested result is selected automatically."}
               </p>
             </label>
 
-            {hasValidAssessmentScore ? (
+            {(hasValidAssessmentScore || isSubmittedAssessment) ? (
               <div>
                 <FormDropdown
                   label="Assessment Result"
@@ -3946,7 +3944,9 @@ function UpdateAssessmentModal({
 
                 {hasValidAssessmentScore && (
                   <p className="mt-1 text-xs font-semibold leading-5 text-sibs-tertiary-5">
-                    Suggested from the score. You can still select another assessment result.
+                    {isSubmittedAssessment && !recordedDecision
+                      ? "Suggested from the recorded score using the existing assessment rules. Review and confirm before saving."
+                      : "Suggested from the score. You can still select another assessment result."}
                   </p>
                 )}
               </div>
@@ -3976,12 +3976,13 @@ function UpdateAssessmentModal({
               />
             </label>
 
-            <label className="block">
+            <div className="block">
               <span className="text-xs font-extrabold uppercase tracking-wide text-sibs-navy">
                 Assessment Attachment
               </span>
 
-              <div className="mt-2 rounded-[10px] border border-dashed border-sibs-border bg-white p-4">
+              {answeredAttachment.required ? <AnsweredAssessmentAttachment attachment={answeredAttachment} disabled={isSaving} /> : <div className="mt-2 rounded-[10px] border border-dashed border-sibs-border bg-white p-4">
+                {recordedDecision && <SavedAssessmentAttachment key={candidateId} record={currentRecord} candidateId={candidateId} disabled={isSaving} />}
                 <input
                   type="file"
                   disabled={isSaving}
@@ -4002,8 +4003,8 @@ function UpdateAssessmentModal({
                     Selected: {assessmentFile.name}
                   </p>
                 )}
-              </div>
-            </label>
+              </div>}
+            </div>
             </>) : null}
 
             {errorMessage && (
@@ -4012,6 +4013,7 @@ function UpdateAssessmentModal({
               </div>
             )}
           </div>
+          ) : null}
         </CandidateModalSection>
       </form>
     </CandidatePipelineModalShell>
@@ -4515,7 +4517,7 @@ function formatNhoScheduleDateDisplay(
     return "Select a Friday";
   }
 
-  return formatHrisDateLocalized(date, "en-PH", {
+  return formatHrisDateLocalized(toDateInputValue(date), "en-PH", {
       weekday: "long",
       month: "long",
       day: "numeric",
@@ -5185,7 +5187,7 @@ function formatNhoScheduleSummaryDisplay(dateValue, timeValue = "") {
 
   if (!date) return "Not Scheduled";
 
-  const dateDisplay = formatHrisDateLocalized(date, "en-PH", {
+  const dateDisplay = formatHrisDateLocalized(toDateInputValue(date), "en-PH", {
     month: "long",
     day: "numeric",
     year: "numeric",
@@ -7341,6 +7343,9 @@ rawOpenedCandidate || {},
   );
 
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const stayOnNhoPage =
+    pathname.replace(/\/+$/, "") === "/recruitment/new-hire-orientation";
 
   async function handleResendDropOffNotification() {
     if (!activeCandidate || isResendingDropOffEmail) return;
@@ -13233,6 +13238,7 @@ const concretePreferredFinalInterviewFormId =
         candidateName={activeCandidate.name || "Candidate"}
         candidateEmail={activeCandidate.email || ""}
         initialFiles={candidateFiles}
+        stayOnNhoPage={stayOnNhoPage}
         currentFile={selectedNhoFile || candidateFiles[0] || null}
         previousEmploymentEnabled
         onFilesChanged={({ files: remainingFiles = [], candidate, routedStage } = {}) => {
@@ -13272,6 +13278,22 @@ const concretePreferredFinalInterviewFormId =
           }
 
           setShowNhoUploadModal(false);
+
+          // NHO Management includes incomplete candidates. Keep the user
+          // on this page and let its close handler refresh the live cohort.
+          if (stayOnNhoPage) {
+            showStatusModal({
+              nhoSaveResult: true,
+              type: "success",
+              title: "Requirements Saved",
+              message:
+                saveResultAction.kind === "complete"
+                  ? "The requirement files were saved successfully. All four major requirements are submitted. The candidate remains in NHO Management for review and the next authorized action."
+                  : "The requirement files were saved successfully. The candidate remains in NHO Management. Any missing requirements can be completed later.",
+              closeParentOnClose: true,
+            });
+            return;
+          }
 
           if (saveResultAction.navigateToIncompleteRequirements) {
             showStatusModal({

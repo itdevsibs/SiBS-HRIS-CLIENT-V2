@@ -16,6 +16,7 @@ import {
 import { useUser } from "../../../services/context/UserContext";
 import { SearchInput, Skeleton } from "@/components/ui";
 import StatusModal from "@/components/modals/StatusModal";
+import ConfirmModal from "@/components/ui/ConfirmModal";
 
 import {
   addOfferApprovalUser,
@@ -157,7 +158,7 @@ function getUserDisplayName(user = {}) {
 }
 
 function normalizeSibsId(value = "") {
-  return cleanText(value).replace(/^SIBS[-_ ]?/i, "");
+  return cleanText(value).replace(/^SIBS(?:\s+ID\s*:\s*|[-_ ]?)/i, "").trim();
 }
 
 function getEmployeeSibsId(item = {}) {
@@ -189,7 +190,7 @@ function removeSibsIdPrefix(value = "", sibsId = "") {
 
   const escapedSibsId = escapeRegExp(cleanSibsId);
   const prefixPattern = new RegExp(
-    `^(?:SIBS[-_ ]*)?${escapedSibsId}\\s*[-–—:]\\s*`,
+    `^(?:SIBS(?:\\s+ID\\s*:\\s*|[-_ ]*))?${escapedSibsId}\\s*[-–—:]\\s*`,
     "i",
   );
 
@@ -285,10 +286,17 @@ function buildEmployeeLabel(sibsId, employeeName) {
     .join(" - ");
 }
 
+// Keep the stored display name and identity separate from the UI label.
+function formatApprovalEmployeeLabel(sibsId, employeeName) {
+  const cleanSibsId = normalizeSibsId(sibsId);
+  const label = buildEmployeeLabel(cleanSibsId, employeeName);
+  return cleanSibsId ? `SiBS ID: ${label}` : label;
+}
+
 function normalizeApprovalUser(item = {}) {
   const sibsId = getEmployeeSibsId(item);
   const employeeName = getEmployeeName(item);
-  const label = buildEmployeeLabel(sibsId, employeeName);
+  const label = formatApprovalEmployeeLabel(sibsId, employeeName);
 
   return {
     id:
@@ -300,7 +308,7 @@ function normalizeApprovalUser(item = {}) {
       sibsId,
     sibsId,
     employeeName,
-    displayName: label,
+    displayName: buildEmployeeLabel(sibsId, employeeName),
     firstName: cleanText(
       item.firstName || item.first_name,
     ),
@@ -321,7 +329,7 @@ function normalizeCandidate(item = {}) {
 
   if (!sibsId) return null;
 
-  const label = buildEmployeeLabel(
+  const label = formatApprovalEmployeeLabel(
     sibsId,
     employeeName,
   );
@@ -334,7 +342,7 @@ function normalizeCandidate(item = {}) {
       sibsId,
     sibsId,
     employeeName,
-    displayName: label,
+    displayName: buildEmployeeLabel(sibsId, employeeName),
     firstName: cleanText(
       item.firstName || item.first_name,
     ),
@@ -469,7 +477,7 @@ function RuleInnerNav({ activeRuleKey, counts, onChange }) {
               type="button"
               onClick={() => onChange(rule.key)}
               aria-pressed={isActive}
-              className={`group flex min-w-0 w-full items-center gap-3 rounded-xl border px-3 py-3 2xl:px-4 text-left transition-colors duration-200 ${
+              className={`group flex min-w-0 w-full items-center gap-3 rounded-xl border px-3 py-3 2xl:px-4 text-left transition-none ${
                 isActive
                   ? "border-sibs-navy bg-sibs-navy text-white shadow-xs"
                   : "border-sibs-border bg-white text-sibs-text-secondary hover:bg-sibs-surface hover:text-sibs-navy"
@@ -525,20 +533,24 @@ function EmployeeSearchDropdown({
   const dropdownRef = useRef(null);
 
   useEffect(() => {
-    function handleClickOutside(event) {
-      if (!dropdownRef.current) return;
+    if (!open || disabled) return;
 
-      if (!dropdownRef.current.contains(event.target)) {
+    function handleClickOutside(event) {
+      if (!dropdownRef.current?.contains(event.target)) {
         setOpen(false);
       }
     }
 
-    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handleClickOutside, true);
 
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("pointerdown", handleClickOutside, true);
     };
-  }, []);
+  }, [open, disabled]);
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
 
   const inputValue = open ? search : selectedCandidate?.label || search;
   const submitSearch = () => {
@@ -574,14 +586,9 @@ function EmployeeSearchDropdown({
       />
 
 
-
-      <div
-        className={`sibs-animated-dropdown relative z-[80] lg:absolute lg:left-0 lg:right-0 lg:top-[calc(100%+8px)] ${
-          open && !disabled ? "open max-lg:mt-2" : "closed max-lg:hidden"
-        }`}
-      >
-        <div className="sibs-animated-dropdown-inner">
-          <div className="sibs-animated-dropdown-box overflow-hidden rounded-[10px] border border-sibs-border bg-white shadow-[0_18px_40px_rgba(15,23,42,0.16)]">
+      {open && !disabled && (
+        <div className="relative z-[80] max-lg:mt-2 lg:absolute lg:left-0 lg:right-0 lg:top-[calc(100%+8px)]">
+          <div className="overflow-hidden rounded-[10px] border border-sibs-border bg-white shadow-[0_18px_40px_rgba(15,23,42,0.16)]">
             <div className="max-h-72 overflow-y-auto py-2 sibs-scrollbar">
               {loading ? (
                 <div className="px-4 py-3 text-xs font-bold text-sibs-navy">
@@ -624,7 +631,7 @@ function EmployeeSearchDropdown({
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -686,7 +693,7 @@ function ApprovalRulePanel({
   const isDisabled = !rule.isConnected;
 
   return (
-    <section className="min-w-0 rounded-xl border border-sibs-border bg-sibs-surface p-4 2xl:p-5">
+    <section className="sibs-approval-rule-panel-enter min-w-0 rounded-xl border border-sibs-border bg-sibs-surface p-4 2xl:p-5">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[10px] font-extrabold uppercase tracking-normal text-sibs-orange">
@@ -726,7 +733,7 @@ function ApprovalRulePanel({
             existingIds={new Set(users.map(person => person.sibsId))}
             disabled={isDisabled}
             onSelect={onSelectCandidate}
-            placeholder="Search SIBS ID or employee name..."
+            placeholder="Search SiBS ID or employee name..."
           />
 
           <button
@@ -745,7 +752,7 @@ function ApprovalRulePanel({
         </div>
 
         <p className="mt-2 sibs-text-xs font-semibold text-sibs-muted">
-          Adding or removing a user automatically saves this approval rule to
+          Adding a user or confirming a removal automatically saves this approval rule to
           the database.
         </p>
       </div>
@@ -861,6 +868,27 @@ export default function ApprovalRulesSettings() {
     setSearchedByRule(previous => ({ ...previous, [ruleKey]: false }));
   }
 
+  function handleRuleChange(nextRuleKey) {
+    if (nextRuleKey === activeRuleKey || mutationInProgress.current ||
+        pendingRemovalRef.current) return;
+
+    // Search state belongs to the current module, not the next one.
+    // Invalidate pending search responses before changing the panel.
+    resetSearchResult(activeRuleKey);
+    resetSearchResult(nextRuleKey);
+    setSearchByRule(previous => ({
+      ...previous,
+      [activeRuleKey]: "",
+      [nextRuleKey]: "",
+    }));
+    setSelectedByRule(previous => ({
+      ...previous,
+      [activeRuleKey]: null,
+      [nextRuleKey]: null,
+    }));
+    setActiveRuleKey(nextRuleKey);
+  }
+
   function submitEmployeeSearch(ruleKey, keyword) {
     const cleanKeyword = cleanText(keyword);
     if (cleanKeyword.length < 2) return;
@@ -882,6 +910,8 @@ export default function ApprovalRulesSettings() {
   });
 
   const [removingId, setRemovingId] = useState("");
+  const [pendingRemoval, setPendingRemoval] = useState(null);
+  const pendingRemovalRef = useRef(null);
 
   const [statusModal, setStatusModal] = useState({
     open: false,
@@ -1013,7 +1043,7 @@ export default function ApprovalRulesSettings() {
   }
 
   async function handleAddUser() {
-    if (mutationInProgress.current || loadingByRule[activeRule.key]) return;
+    if (mutationInProgress.current || pendingRemovalRef.current || loadingByRule[activeRule.key]) return;
     const selected = selectedByRule[activeRule.key];
 
     if (!selected) {
@@ -1093,7 +1123,7 @@ export default function ApprovalRulesSettings() {
         openStatusModal(
           "success",
           "Approval User Added",
-          `${selected.employeeName} was successfully added to ${activeRule.title}.`,
+          `${selected.label} was successfully added to ${activeRule.title}.`,
         );
       }
     } catch (error) {
@@ -1113,20 +1143,50 @@ export default function ApprovalRulesSettings() {
     }
   }
 
-  async function handleRemoveUser(targetUser) {
-    if (!targetUser || mutationInProgress.current || loadingByRule[activeRule.key]) return;
+  function requestRemoveUser(targetUser) {
+    if (!targetUser?.sibsId || mutationInProgress.current ||
+        pendingRemovalRef.current || loadingByRule[activeRule.key]) return;
+
+    const request = {
+      ruleKey: activeRule.key,
+      ruleTitle: activeRule.title,
+      targetUser: { ...targetUser },
+    };
+    pendingRemovalRef.current = request;
+    setPendingRemoval(request);
+  }
+
+  function cancelRemoveUser() {
+    pendingRemovalRef.current = null;
+    setPendingRemoval(null);
+  }
+
+  async function confirmRemoveUser() {
+    const request = pendingRemovalRef.current;
+    if (!request || mutationInProgress.current) return;
+    const { ruleKey, ruleTitle, targetUser } = request;
+    cancelRemoveUser();
+
+    // Confirm against the exact module and employee shown in the dialog.
+    if (loadingByRule[ruleKey] ||
+        !usersByRule[ruleKey]?.some(item =>
+          String(item.sibsId) === String(targetUser.sibsId))) {
+      openStatusModal("warning", "Approval Rule Changed",
+        "The approval user list has changed. Please review it before trying again.");
+      return;
+    }
 
     mutationInProgress.current = true;
     setRemovingId(targetUser.id);
     openStatusModal("loading", "Removing Approval User", "Saving the approval rule and verifying the updated list.");
 
     try {
-      const apiMethods = getRuleApi(activeRule.key);
+      const apiMethods = getRuleApi(ruleKey);
 
       const result = await apiMethods.removeUser(targetUser.sibsId);
       requireMutationSuccess(result, "The server did not confirm that the approval user was removed.");
 
-      const rows = await loadUsers(activeRule.key, { reportError: false });
+      const rows = await loadUsers(ruleKey, { reportError: false });
       if (!rows || rows.some((item) => String(item.sibsId) === String(targetUser.sibsId))) {
         openStatusModal(
           "warning",
@@ -1137,11 +1197,11 @@ export default function ApprovalRulesSettings() {
         openStatusModal(
           "success",
           "Approval User Removed",
-          `${targetUser.employeeName} was successfully removed from ${activeRule.title}.`,
+          `${targetUser.label} was successfully removed from ${ruleTitle}.`,
         );
       }
     } catch (error) {
-      console.error(`REMOVE ${activeRule.key} APPROVAL USER ERROR:`, error);
+      console.error(`REMOVE ${ruleKey} APPROVAL USER ERROR:`, error);
 
       openStatusModal(
         "error",
@@ -1173,6 +1233,18 @@ export default function ApprovalRulesSettings() {
 
   return (
     <div>
+      <style>{`
+        @keyframes sibs-approval-rule-panel-enter {
+          from { opacity: 0.8; transform: translateY(5px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .sibs-approval-rule-panel-enter {
+          animation: sibs-approval-rule-panel-enter 180ms ease-out;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .sibs-approval-rule-panel-enter { animation: none; }
+        }
+      `}</style>
       <div className="mb-5 border-b border-sibs-border pb-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
@@ -1192,7 +1264,7 @@ export default function ApprovalRulesSettings() {
         <RuleInnerNav
           activeRuleKey={activeRuleKey}
           counts={counts}
-          onChange={setActiveRuleKey}
+          onChange={handleRuleChange}
         />
 
         <ApprovalRulePanel
@@ -1234,9 +1306,24 @@ export default function ApprovalRulesSettings() {
             }));
           }}
           onAddUser={handleAddUser}
-          onRemoveUser={handleRemoveUser}
+          onRemoveUser={requestRemoveUser}
         />
       </div>
+
+      <ConfirmModal
+        open={Boolean(pendingRemoval)}
+        title="Remove Approval User?"
+        subtitle="SiBS HRIS · Approval Rules"
+        description={pendingRemoval
+          ? `Remove ${pendingRemoval.targetUser.label} from ${pendingRemoval.ruleTitle}? This will remove their configured approval permission for this module.`
+          : ""}
+        confirmLabel="Remove Approver"
+        cancelLabel="Cancel"
+        variant="danger"
+        closeOnEscape
+        onClose={cancelRemoveUser}
+        onConfirm={confirmRemoveUser}
+      />
 
       <StatusModal
         open={Boolean(statusModal.open)}

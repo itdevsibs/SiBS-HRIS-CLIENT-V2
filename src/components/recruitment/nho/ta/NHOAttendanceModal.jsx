@@ -1,3 +1,6 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
+import DatePicker from "@/components/ui/DatePicker";
+import SelectDropdown from "@/components/ui/SelectDropdown";
 import { ModalShell, StatusFilterTabs } from "@/components/ui";
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useState, useEffect } from "react";
@@ -129,7 +132,7 @@ function NHOAttendanceModal({ isOpen, onClose, applicant }) {
                   <div>
                     <strong className="font-bold">Rescheduled Invitation Pending Acceptance:</strong>
                     <span className="block text-[11px] text-amber-800">
-                      Policy requires confirmed acceptance of rescheduled NHO date ({applicant.scheduledNhoDate}) before attendance can be saved.
+                      Policy requires confirmed acceptance of rescheduled NHO date ({formatNhoDate(applicant.scheduledNhoDate)}) before attendance can be saved.
                     </span>
                   </div>
                 </div>
@@ -147,7 +150,7 @@ function NHOAttendanceModal({ isOpen, onClose, applicant }) {
   }
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-2">
-                Candidate Attendance on {applicant.scheduledNhoDate}:
+                Candidate Attendance on {formatNhoDate(applicant.scheduledNhoDate)}:
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <button
@@ -209,7 +212,7 @@ function NHOAttendanceModal({ isOpen, onClose, applicant }) {
                     </div>
                     <div className="text-slate-600 space-y-1.5 leading-relaxed pt-1">
                       <p>Dear <strong>{applicant.fullName}</strong>,</p>
-                      <p>Welcome to SiBS! Your attendance at New Hire Orientation on <strong>{applicant.scheduledNhoDate}</strong> has been confirmed.</p>
+                      <p>Welcome to SiBS! Your attendance at New Hire Orientation on <strong>{formatNhoDate(applicant.scheduledNhoDate)}</strong> has been confirmed.</p>
                       <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 font-mono text-[11px] text-sibs-navy space-y-1">
                         <div>Portal URL: <strong>https://onboarding.internal.sibs.com/portal</strong></div>
                         <div>Candidate ID: <strong>{applicant.applicantNumber}</strong></div>
@@ -244,20 +247,16 @@ function NHOAttendanceModal({ isOpen, onClose, applicant }) {
                   <label className="text-[11px] font-bold text-red-950 block">
                     No Show Reason <span className="text-red-600 font-black">*</span>
                   </label>
-                  <select
-      value={noShowReason}
-      onChange={(e) => setNoShowReason(e.target.value)}
-      className="w-full p-2.5 bg-white border border-red-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-red-500 font-medium"
-    >
-                    <option value="" disabled>Select a No Show reason...</option>
-                    <option value="Unreachable / No Response">Unreachable / No Response</option>
-                    <option value="Personal / Family Emergency">Personal / Family Emergency</option>
-                    <option value="Transportation / Commute Issue">Transportation / Commute Issue</option>
-                    <option value="Medical / Health Concern">Medical / Health Concern</option>
-                    <option value="Considering Other Offers / Cold Feet">Considering Other Offers / Cold Feet</option>
-                    <option value="Schedule Conflict / Requested Later Batch">Schedule Conflict / Requested Later Batch</option>
-                    <option value="Other Reason">Other Reason</option>
-                  </select>
+                  <SelectDropdown
+                    label="No Show Reason"
+                    hideLabel
+                    value={noShowReason}
+                    options={[{ value: "Unreachable / No Response", label: "Unreachable / No Response" }, { value: "Personal / Family Emergency", label: "Personal / Family Emergency" }, { value: "Transportation / Commute Issue", label: "Transportation / Commute Issue" }, { value: "Medical / Health Concern", label: "Medical / Health Concern" }, { value: "Considering Other Offers / Cold Feet", label: "Considering Other Offers / Cold Feet" }, { value: "Schedule Conflict / Requested Later Batch", label: "Schedule Conflict / Requested Later Batch" }, { value: "Other Reason", label: "Other Reason" }]}
+                    onChange={setNoShowReason}
+                    clearable={false}
+                    placeholder="Select a No Show reason..."
+                    required
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -304,7 +303,7 @@ function NHOAttendanceModal({ isOpen, onClose, applicant }) {
                 <div className="space-y-1 max-h-24 overflow-y-auto">
                   {applicant.auditLogs.filter((l) => l.action.includes("Attendance")).map((log) => <div key={log.id} className="text-[11px] text-slate-600 flex items-start justify-between">
                         <span>{log.action}</span>
-                        <span className="text-[10px] text-slate-400">{log.timestamp}</span>
+                        <span className="text-[10px] text-slate-400">{formatNhoDate(log.timestamp)}</span>
                       </div>)}
                 </div>
               </div>}
@@ -324,31 +323,30 @@ function NHOAttendanceModal({ isOpen, onClose, applicant }) {
                   <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                     Contact Method
                   </label>
-                  <select
-    value={followUpMethod}
-    onChange={(e) => setFollowUpMethod(e.target.value)}
-    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
-  >
-                    <option value="Telephone Call">Telephone Call</option>
-                    <option value="SMS">SMS Message</option>
-                    <option value="Email">Official Email</option>
-                  </select>
+                  <SelectDropdown
+                    label="Contact Method"
+                    hideLabel
+                    value={followUpMethod}
+                    options={[{ value: "Telephone Call", label: "Telephone Call" }, { value: "SMS", label: "SMS Message" }, { value: "Email", label: "Official Email" }]}
+                    onChange={setFollowUpMethod}
+                    clearable={false}
+                    placeholder="Contact Method"
+                  />
                 </div>
 
                 <div>
                   <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                     Outcome / Result
                   </label>
-                  <select
-    value={followUpResult}
-    onChange={(e) => setFollowUpResult(e.target.value)}
-    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
-  >
-                    <option value="Reached - Agreed to Reschedule">Reached - Agreed to Reschedule</option>
-                    <option value="Reached - Declining / Withdrawn">Reached - Declining / Withdrawn</option>
-                    <option value="No Answer">No Answer / Ringing Only</option>
-                    <option value="Busy / Unreachable">Busy / Out of Coverage</option>
-                  </select>
+                  <SelectDropdown
+                    label="Outcome / Result"
+                    hideLabel
+                    value={followUpResult}
+                    options={[{ value: "Reached - Agreed to Reschedule", label: "Reached - Agreed to Reschedule" }, { value: "Reached - Declining / Withdrawn", label: "Reached - Declining / Withdrawn" }, { value: "No Answer", label: "No Answer / Ringing Only" }, { value: "Busy / Unreachable", label: "Busy / Out of Coverage" }]}
+                    onChange={setFollowUpResult}
+                    clearable={false}
+                    placeholder="Outcome / Result"
+                  />
                 </div>
               </div>
 
@@ -387,7 +385,7 @@ function NHOAttendanceModal({ isOpen, onClose, applicant }) {
                   {applicant.followUpLogs.map((log) => <div key={log.id} className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="font-bold text-sibs-navy">{log.method} • {log.result}</span>
-                        <span className="text-slate-400">{log.date}</span>
+                        <span className="text-slate-400">{formatNhoDate(log.date)}</span>
                       </div>
                       <p className="text-slate-600 text-xs">{log.remarks}</p>
                       <span className="text-[10px] text-slate-400 block">Logged by {log.attemptedBy}</span>
@@ -438,14 +436,14 @@ function NHOAttendanceModal({ isOpen, onClose, applicant }) {
                 <label className="font-bold text-slate-700 block mb-1">
                   Proposed New NHO Date:
                 </label>
-                <input
-    type="date"
-    value={newRescheduleDate}
-    onChange={(e) => setNewRescheduleDate(e.target.value)}
-    className="p-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-sibs-navy"
-  />
+                <DatePicker
+                  value={newRescheduleDate}
+                  displayValue={newRescheduleDate ? formatNhoDate(newRescheduleDate) : undefined}
+                  onChange={setNewRescheduleDate}
+                  className="w-full"
+                />
                 <span className="text-[11px] text-slate-500 block mt-1">
-                  Notice date: Oct 09, 2026. Earliest allowable date: Oct 16, 2026.
+                  Notice date: October 9, 2026. Earliest allowable date: October 16, 2026.
                 </span>
               </div>
 

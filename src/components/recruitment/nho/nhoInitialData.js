@@ -121,7 +121,7 @@ function calculateQuizScore(answers, config = getStoredOrientationDeckConfig()) 
 const INITIAL_ORIENTATION_SLIDES = [
   {
     num: 1,
-    title: "Welcome to SiBS (The Siblings Solutions)",
+    title: "Welcome to SiBS (Siblings International Business Solutions)",
     kicker: "Phase 1: Orientation Welcome",
     body: "Welcome to the SiBS family! Today marks your formal journey as a valued member of our professional team. During this orientation, you will discover our organizational heritage, core values, daily operating standards, and support channels designed to ensure your long-term career growth."
   },
@@ -193,6 +193,11 @@ function getStoredOrientationDeckConfig() {
       return {
         ...INITIAL_ORIENTATION_DECK_CONFIG,
         ...stored,
+        slides: Array.isArray(stored.slides) ? stored.slides.map((slide) =>
+          slide?.title === "Welcome to SiBS (The Siblings Solutions)"
+            ? { ...slide, title: "Welcome to SiBS (Siblings International Business Solutions)" }
+            : slide
+        ) : INITIAL_ORIENTATION_DECK_CONFIG.slides,
         quizStages: stored.quizStages ?? NHO_QUIZ_STAGES,
         quizQuestions: stored.quizQuestions ?? NHO_QUIZ_QUESTIONS
       };

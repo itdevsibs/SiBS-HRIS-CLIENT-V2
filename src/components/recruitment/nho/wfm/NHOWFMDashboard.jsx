@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import { useState } from "react";
 import { useNHO } from "../NHOContext";
 import {
@@ -480,7 +481,7 @@ function NHOWFMDashboard({ subTab = "queue", onSubTabChange }) {
                     <div><strong>Assigned Wing:</strong> {selectedApp.wfmProductionWing}</div>
                     <div><strong>Workstation:</strong> <span className="font-mono font-bold">{selectedApp.wfmSeatNumber}</span></div>
                     <div><strong>Assigned By:</strong> {selectedApp.wfmAssignedBy}</div>
-                    <div><strong>Timestamp:</strong> {selectedApp.wfmAssignedAt}</div>
+                    <div><strong>Timestamp:</strong> {formatNhoDate(selectedApp.wfmAssignedAt)}</div>
                     {selectedApp.wfmRemarks && <div><strong>Remarks:</strong> {selectedApp.wfmRemarks}</div>}
                   </div>
                 )}

@@ -40,6 +40,9 @@ function getCurrentUserSibsId(user = {}) {
   const candidates = [
     currentUser.sibsId,
     currentUser.sibs_id,
+    currentUser.userCode,
+    currentUser.username,
+    currentUser.gy_emp_code,
     currentUser.gy_emp_id,
     currentUser.employeeId,
     currentUser.employee_id,
@@ -56,28 +59,6 @@ function getCurrentUserSibsId(user = {}) {
   }
 
   return "";
-}
-
-function getAdminAccess(user = {}) {
-  const currentUser = Array.isArray(user) ? user[0] || {} : user || {};
-  const direct = Number(
-    currentUser.adminAccess ??
-      currentUser.admin_access ??
-      currentUser.gy_user_access ??
-      currentUser.access ??
-      0,
-  );
-
-  if (Number.isFinite(direct) && direct > 0) return direct;
-
-  const assigned = Array.isArray(currentUser.assignedAccounts)
-    ? currentUser.assignedAccounts
-        .flatMap((item) => [item?.adminAccess, item?.admin_access, item?.access])
-        .map(Number)
-        .filter(Number.isFinite)
-    : [];
-
-  return assigned.length ? Math.max(...assigned) : 0;
 }
 
 function formatDateTime(value) {
@@ -152,7 +133,9 @@ function normalizeEmploymentOfferCompensationHtml(value = "") {
     const amountMatch = String(line).match(/(?:₱|PHP|P)?\s*([0-9][0-9,.]*)\s*$/i);
     const amount = amountMatch?.[1] || "0.00";
     const paragraph = parsed.createElement("p");
-    paragraph.append(document.createTextNode(`${label} `));
+    const labelElement = parsed.createElement("strong");
+    labelElement.textContent = label;
+    paragraph.append(labelElement, parsed.createTextNode(" "));
     const currency = parsed.createElement("strong");
     currency.textContent = "₱";
     paragraph.append(currency);
@@ -1518,7 +1501,7 @@ function decorateEmploymentOfferPageHtml(
 
       element.innerHTML = "";
 
-      const labelCell = document.createElement("span");
+      const labelCell = document.createElement("strong");
       labelCell.textContent = label;
 
       const currencyCell = document.createElement("strong");
@@ -1542,6 +1525,9 @@ function decorateEmploymentOfferPageHtml(
         "font-variant-numeric": "tabular-nums",
       });
 
+      applyImportantStyles(labelCell, {
+        "font-weight": "700",
+      });
       applyImportantStyles(currencyCell, {
         "font-weight": "700",
       });
@@ -2105,6 +2091,10 @@ export default function EmploymentOfferDocumentPage() {
   } = useOffers();
 
   const [activeTab, setActiveTab] = useState("Details");
+  const [previewScale, setPreviewScale] = useState(1);
+  const [actualSizePreview, setActualSizePreview] = useState(false);
+  const previewPagesRef = useRef(null);
+  const previewScrollRef = useRef(null);
   const [documentData, setDocumentData] = useState(null);
   const [documentHtml, setDocumentHtml] = useState("");
   const [loading, setLoading] = useState(true);
@@ -2118,6 +2108,19 @@ export default function EmploymentOfferDocumentPage() {
   const drawSignatureCanvasRef = useRef(null);
   const drawSignatureDrawingRef = useRef(false);
   const signatureReuseAttemptRef = useRef("");
+  const approvalRefreshRef = useRef("");
+  const sessionSibsId = getCurrentUserSibsId(user);
+  const routeKey = `${candidatePipelineId}:${versionNumber}:${sessionSibsId}`;
+  const currentRouteKeyRef = useRef(routeKey);
+  currentRouteKeyRef.current = routeKey;
+  const documentMountedRef = useRef(false);
+  useEffect(() => {
+    documentMountedRef.current = true;
+    return () => {
+      documentMountedRef.current = false;
+    };
+  }, []);
+  const [loadedRouteKey, setLoadedRouteKey] = useState("");
   const [statusModal, setStatusModal] = useState({
     open: false,
     type: "success",
@@ -2125,9 +2128,9 @@ export default function EmploymentOfferDocumentPage() {
     message: "",
   });
 
-  const adminAccess = getAdminAccess(user);
-  const canEdit =
-    documentData?.canEdit ?? [1, 2, 3, 7].includes(adminAccess);
+  const canEdit = !loading && loadedRouteKey === routeKey &&
+    documentData?.canManageApproverSignature === true;
+  const reusableApproverSignature = cleanText(documentData?.reusableApproverSignature);
 
   const documentActionBusy =
     signatureUploading ||
@@ -2186,8 +2189,9 @@ export default function EmploymentOfferDocumentPage() {
       "For Review",
   );
 
-  const currentUserSibsId =
-    getCurrentUserSibsId(user);
+  const currentUserSibsId = canEdit
+    ? cleanText(documentData?.employmentOfferApprover?.sibsId)
+    : getCurrentUserSibsId(user);
 
   const managerSignatureDetails = useMemo(
     () =>
@@ -2263,6 +2267,30 @@ export default function EmploymentOfferDocumentPage() {
     ],
   );
 
+  // Measure the available document width instead of centering a clipped A4 page.
+  // CSS zoom is screen-only; the print stylesheet always uses the original A4 size.
+  useEffect(() => {
+    if (loading || activeTab !== "Details") return;
+    const pages = previewPagesRef.current;
+    if (!pages) return;
+    const measure = () => {
+      const width = pages.clientWidth;
+      if (width > 0) {
+        setPreviewScale(Math.min(1, width / (210 * 96 / 25.4)));
+      }
+    };
+    measure();
+    const observer = typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(measure)
+      : null;
+    observer?.observe(pages);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [loading, activeTab]);
+
   const hasManagerSignature =
     status === "For Review"
       ? managerSignatureBelongsToCurrentUser
@@ -2302,13 +2330,17 @@ export default function EmploymentOfferDocumentPage() {
     : false;
 
   const canApproveFromDocument =
+    status === "For Review" &&
     approvalOffer &&
     approvalStatus === "For Review" &&
     isAuthorizedApprover &&
-    hasManagerSignature;
+    hasManagerSignature && canEdit;
 
   async function loadDocument() {
     setLoading(true);
+    setLoadedRouteKey("");
+    setDocumentData(null);
+    setDocumentHtml("");
     try {
       const response = await getEmploymentOfferDocument(
         candidatePipelineId,
@@ -2318,9 +2350,12 @@ export default function EmploymentOfferDocumentPage() {
       const html = normalizeEmploymentOfferCompensationHtml(
         cleanText(payload?.documentHtml || payload?.document_html),
       );
+      if (currentRouteKeyRef.current !== routeKey) return;
       setDocumentData(payload);
       setDocumentHtml(html);
+      setLoadedRouteKey(routeKey);
     } catch (error) {
+      if (currentRouteKeyRef.current !== routeKey) return;
       setStatusModal({
         open: true,
         type: "error",
@@ -2331,180 +2366,70 @@ export default function EmploymentOfferDocumentPage() {
           "Unable to load the Employment Offer document.",
       });
     } finally {
-      setLoading(false);
+      if (currentRouteKeyRef.current === routeKey) setLoading(false);
     }
   }
 
   useEffect(() => {
+    signatureReuseAttemptRef.current = "";
+    approvalRefreshRef.current = "";
+    setSignatureReuseChecking(false);
+    setSignatureUploading(false);
+    setDrawSignatureOpen(false);
     void loadDocument();
-  }, [candidatePipelineId, versionNumber]);
+  }, [routeKey]);
+
+  // After final approval on this page, refresh the actual document and its
+  // locked signature instead of leaving the stale For Review preview visible.
+  useEffect(() => {
+    if (approvalSubmitting || loading || loadedRouteKey !== routeKey || status !== "For Review") return;
+    if (approvalStatus === "Approved" || approvalStatus === "Rejected") {
+      const refreshKey = `${routeKey}:${approvalStatus}`;
+      if (approvalRefreshRef.current === refreshKey) return;
+      approvalRefreshRef.current = refreshKey;
+      void loadDocument();
+    }
+  }, [approvalSubmitting, approvalStatus, loading, loadedRouteKey, routeKey, status]);
+
+  // Apply the saved signature to any current pending offer, including V1.
+  // A deliberate Remove Signature action suppresses automatic reattachment
+  // on this offer, but the approver can still choose Use Saved Signature.
+  const lastSignatureRevision = revisions[revisions.length - 1];
+  const signatureWasRemoved = cleanText(lastSignatureRevision?.comment) ===
+    "Employment Offer approver signature removed.";
+
+  async function useSavedApproverSignature({ automatic = false } = {}) {
+    if (!canEdit || !reusableApproverSignature || hasManagerSignature || documentActionBusy) return;
+    setSignatureReuseChecking(true);
+    try {
+      await persistApproverSignature(
+        reusableApproverSignature,
+        "Reused saved Employment Offer approver signature.",
+        "Signature Reused",
+        { showSuccessModal: !automatic, signatureMode: "reuse" },
+      );
+    } catch (error) {
+      if (currentRouteKeyRef.current !== routeKey) return;
+      if (!automatic) {
+        setStatusModal({ open: true, type: "error", title: "Signature Reuse Failed",
+          message: error?.response?.data?.message || error?.message || "Unable to use your saved signature." });
+      } else {
+        console.warn("Unable to apply the saved signature:", error?.message);
+      }
+    } finally {
+      if (currentRouteKeyRef.current === routeKey) setSignatureReuseChecking(false);
+    }
+  }
 
   useEffect(() => {
-    const currentVersionNumber =
-      Number(versionNumber);
-
-    if (
-      loading ||
-      hasManagerSignature ||
-      !documentHtml ||
-      !Number.isFinite(currentVersionNumber) ||
-      currentVersionNumber <= 1 ||
-      approvalStatus !== "For Review" ||
-      !isAuthorizedApprover
-    ) {
-      return undefined;
-    }
-
-    const currentSignatureDetails =
-      getEmploymentOfferManagerSignatureDetails(
-        documentHtml,
-      );
-
-    const loggedInSibsId =
-      getCurrentUserSibsId(user);
-
-    const currentApproverSibsId =
-      loggedInSibsId;
-
-    if (!currentApproverSibsId) {
-      return undefined;
-    }
-
-    /*
-     * The logged-in approval account is authoritative.
-     * If this draft explicitly belongs to another approver,
-     * do not reuse any previous signature.
-     */
-    if (
-      currentSignatureDetails.approverSibsId &&
-      cleanText(
-        currentSignatureDetails.approverSibsId,
-      ) !== currentApproverSibsId
-    ) {
-      return undefined;
-    }
-
-    const reuseKey = [
-      cleanText(candidatePipelineId),
-      currentVersionNumber,
-      currentApproverSibsId,
-    ].join(":");
-
-    if (
-      signatureReuseAttemptRef.current ===
-      reuseKey
-    ) {
-      return undefined;
-    }
-
-    signatureReuseAttemptRef.current =
-      reuseKey;
-
-    let active = true;
-
-    async function reusePreviousSignature() {
-      setSignatureReuseChecking(true);
-
-      try {
-        const previousVersion =
-          currentVersionNumber - 1;
-
-        let previousPayload = null;
-
-        try {
-          const response =
-            await getEmploymentOfferDocument(
-              candidatePipelineId,
-              String(previousVersion),
-            );
-
-          previousPayload =
-            response?.data || response;
-        } catch {
-          return;
-        }
-
-        if (!active) {
-          return;
-        }
-
-        const previousHtml =
-          normalizeEmploymentOfferCompensationHtml(
-            cleanText(
-              previousPayload?.documentHtml ||
-                previousPayload?.document_html,
-            ),
-          );
-
-        const previousSignature =
-          getEmploymentOfferManagerSignatureDetails(
-            previousHtml,
-          );
-
-        const previousSignerSibsId =
-          cleanText(
-            previousSignature.signatureSibsId ||
-              previousSignature.approverSibsId,
-          );
-
-        /*
-         * Reuse is allowed ONLY when the immediately previous
-         * offer version was signed by the same logged-in approver.
-         *
-         * Example:
-         * - V2 = Roland, V3 = Kristian -> do NOT reuse Roland's signature.
-         * - V2 = Kristian, V3 = Kristian -> reuse Kristian's signature.
-         *
-         * We intentionally do not search V1/V0/etc. after a mismatch.
-         */
-        if (
-          !previousSignature.signatureDataUrl ||
-          !previousSignerSibsId ||
-          previousSignerSibsId !==
-            currentApproverSibsId
-        ) {
-          return;
-        }
-
-        await persistApproverSignature(
-          previousSignature.signatureDataUrl,
-          `Reused approver signature from Employment Offer Version ${previousVersion}.`,
-          "Signature Reused",
-          {
-            showSuccessModal: false,
-            sourceHtml: documentHtml,
-          },
-        );
-      } catch (error) {
-        /*
-         * Reuse is only a convenience. If it fails or the immediately
-         * previous version belongs to another approver, leave Upload /
-         * Draw Signature available for the current user.
-         */
-        console.warn(
-          "Unable to reuse previous Employment Offer approver signature:",
-          error,
-        );
-      } finally {
-        setSignatureReuseChecking(false);
-      }
-    }
-
-    void reusePreviousSignature();
-
-    return () => {
-      active = false;
-    };
-  }, [
-    approvalStatus,
-    candidatePipelineId,
-    documentHtml,
-    hasManagerSignature,
-    isAuthorizedApprover,
-    loading,
-    user,
-    versionNumber,
-  ]);
+    if (!canEdit || hasManagerSignature || !documentHtml || !reusableApproverSignature ||
+        signatureWasRemoved || documentActionBusy || status !== "For Review") return;
+    const key = `${routeKey}:${currentUserSibsId}`;
+    if (signatureReuseAttemptRef.current === key) return;
+    signatureReuseAttemptRef.current = key;
+    void useSavedApproverSignature({ automatic: true });
+  }, [canEdit, hasManagerSignature, documentHtml, reusableApproverSignature,
+    signatureWasRemoved, documentActionBusy, status, routeKey, currentUserSibsId]);
 
   useEffect(() => {
     if (!drawSignatureOpen) return undefined;
@@ -2569,6 +2494,7 @@ export default function EmploymentOfferDocumentPage() {
     {
       showSuccessModal = true,
       sourceHtml = documentHtml,
+      signatureMode = "save",
     } = {},
   ) {
     const updatedHtml =
@@ -2584,6 +2510,8 @@ export default function EmploymentOfferDocumentPage() {
         {
           documentHtml: updatedHtml,
           revisionComment,
+          signatureMode,
+          expectedRevision: documentData?.documentRevision ?? 0,
         },
       );
 
@@ -2595,6 +2523,7 @@ export default function EmploymentOfferDocumentPage() {
         ),
       );
 
+    if (currentRouteKeyRef.current !== routeKey) return { payload, html };
     setDocumentData(payload);
     setDocumentHtml(html);
 
@@ -2604,7 +2533,9 @@ export default function EmploymentOfferDocumentPage() {
         type: "success",
         title: successTitle,
         message:
-          "The Employment Offer approver signature was saved above the approver name.",
+          signatureMode === "reuse"
+            ? "Your saved signature was applied to this offer. Approval is still required."
+            : "Your signature was saved and will be reused on future offers you approve.",
       });
     }
 
@@ -2622,7 +2553,7 @@ export default function EmploymentOfferDocumentPage() {
       input.value = "";
     }
 
-    if (!file) return;
+    if (!file || !canEdit || documentActionBusy) return;
 
     setSignatureUploading(true);
 
@@ -2794,7 +2725,7 @@ export default function EmploymentOfferDocumentPage() {
 
   async function handleUseDrawnSignature() {
     if (
-      signatureUploading ||
+      !canEdit || documentActionBusy ||
       !drawSignatureHasStroke
     ) {
       return;
@@ -2840,7 +2771,7 @@ export default function EmploymentOfferDocumentPage() {
   }
 
   async function handleSignatureRemove() {
-    if (!hasManagerSignature || signatureUploading) {
+    if (!canEdit || !hasManagerSignature || documentActionBusy) {
       return;
     }
 
@@ -2859,6 +2790,8 @@ export default function EmploymentOfferDocumentPage() {
           documentHtml: updatedHtml,
           revisionComment:
             "Employment Offer approver signature removed.",
+          signatureMode: "remove",
+          expectedRevision: documentData?.documentRevision ?? 0,
         },
       );
 
@@ -2870,6 +2803,7 @@ export default function EmploymentOfferDocumentPage() {
           ),
         );
 
+      if (currentRouteKeyRef.current !== routeKey) return;
       setDocumentData(payload);
       setDocumentHtml(html);
 
@@ -2878,7 +2812,7 @@ export default function EmploymentOfferDocumentPage() {
         type: "success",
         title: "Signature Removed",
         message:
-          "The Employment Offer approver signature was removed.",
+          "The signature was removed from this offer only. Your saved signature remains available for future offers.",
       });
     } catch (error) {
       setStatusModal({
@@ -2913,7 +2847,20 @@ export default function EmploymentOfferDocumentPage() {
        * Approve Offer confirmation modal and Notes field used
        * everywhere else on the Offers page.
        */
-      await handleApproval(approvalOffer, "Approved");
+      const result = await handleApproval(approvalOffer, "Approved");
+
+      // Do not redirect for a cancelled confirmation, a failed email, or
+      // a partial approval. Avoid redirecting a different document if the
+      // user changed routes while the request was running.
+      if (
+        result?.success === true &&
+        result?.approvalSummary === "Approved" &&
+        result?.offerEmailDeliveryStatus === "sent" &&
+        documentMountedRef.current &&
+        currentRouteKeyRef.current === routeKey
+      ) {
+        navigate("/recruitment/offers", { replace: true });
+      }
     } finally {
       setApprovalSubmitting(false);
     }
@@ -3626,6 +3573,101 @@ export default function EmploymentOfferDocumentPage() {
           font-variant-numeric: tabular-nums;
         }
 
+        @media screen {
+          .employment-offer-pages {
+            width: 100%;
+          }
+
+          .employment-offer-paper {
+            flex: none;
+            zoom: var(--offer-preview-scale, 1);
+          }
+
+          .employment-offer-pages[data-actual-size="true"] {
+            align-items: flex-start;
+            align-items: safe center;
+          }
+
+          .employment-offer-print-area[data-actual-size="true"] {
+            overflow-x: auto;
+          }
+
+          .employment-offer-mobile-reference {
+            display: none;
+          }
+        }
+
+        @media screen and (max-width: 1023px) {
+          .employment-offer-document-page {
+            height: 100dvh;
+            max-height: 100dvh;
+          }
+
+          .employment-offer-print-area {
+            padding: 12px 8px 16px;
+          }
+
+          .employment-offer-pages {
+            gap: 12px;
+          }
+
+          .employment-offer-document-heading {
+            padding: 10px 12px 0;
+          }
+
+          .employment-offer-document-heading h1 {
+            font-size: 16px;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+          }
+
+          .employment-offer-mobile-reference {
+            display: block;
+            margin-top: 5px;
+            font-size: 10px;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+          }
+
+          .employment-offer-approval-banner {
+            padding: 8px 12px;
+          }
+
+          .employment-offer-footer {
+            overflow: hidden;
+            padding: 6px 0 max(6px, env(safe-area-inset-bottom));
+          }
+
+          .employment-offer-footer-inner {
+            display: block;
+            width: 100%;
+            min-width: 0;
+          }
+
+          .employment-offer-footer-reference {
+            display: none;
+          }
+
+          .employment-offer-footer-actions {
+            width: 100%;
+            justify-content: flex-start;
+            overflow-x: auto;
+            overscroll-behavior-x: contain;
+            padding: 2px 68px 5px 12px;
+            scrollbar-width: thin;
+            box-sizing: border-box;
+          }
+
+          .employment-offer-footer-actions > :not(input) {
+            flex-shrink: 0;
+          }
+
+          .employment-offer-footer-actions > button,
+          .employment-offer-footer-actions > a {
+            min-height: 44px;
+          }
+        }
+
         @media print {
           html,
           body {
@@ -3661,6 +3703,7 @@ export default function EmploymentOfferDocumentPage() {
           .employment-offer-paper {
             width: 210mm !important;
             min-height: 297mm !important;
+            zoom: 1 !important;
             margin: 0 auto !important;
             border: 0 !important;
             box-shadow: none !important;
@@ -3685,9 +3728,9 @@ export default function EmploymentOfferDocumentPage() {
 
       <div className="employment-offer-screen-shell flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden overscroll-none">
         <header className="employment-offer-no-print shrink-0 border-b border-sibs-border bg-white">
-        <div className="mx-auto max-w-[1500px] px-5 py-4 2xl:px-8">
+        <div className="employment-offer-document-heading mx-auto max-w-[1500px] px-5 py-4 2xl:px-8">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
+            <div className="min-w-0 flex-1">
               <p className="text-[10px] font-extrabold uppercase tracking-wide text-sibs-muted">
                 Employment Offer Document
               </p>
@@ -3704,10 +3747,14 @@ export default function EmploymentOfferDocumentPage() {
               </p>
             </div>
 
-            <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700">
+            <span className="inline-flex shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700">
               {status}
             </span>
           </div>
+
+          <p className="employment-offer-mobile-reference text-sibs-muted">
+            Document: <strong className="text-sibs-navy">{offerCode}</strong> · Revision: {documentData?.documentRevision ?? 0}
+          </p>
 
           <div className="mt-3 flex gap-7">
             {["Details", "Revision History"].map((tab) => (
@@ -3729,7 +3776,7 @@ export default function EmploymentOfferDocumentPage() {
       </header>
 
       {approvalMode && status === "For Review" ? (
-        <div className="employment-offer-no-print shrink-0 border-b border-sibs-border bg-orange-50/60 px-5 py-3">
+        <div className="employment-offer-approval-banner employment-offer-no-print shrink-0 border-b border-sibs-border bg-orange-50/60 px-5 py-3">
           <div className="mx-auto flex max-w-[1500px] items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-orange-200 bg-white text-sibs-orange">
               <AlertTriangle size={17} />
@@ -3737,7 +3784,7 @@ export default function EmploymentOfferDocumentPage() {
 
             <div className="min-w-0">
               <p className="text-xs font-extrabold text-sibs-navy">
-                {hasManagerSignature
+                {signatureReuseChecking ? "Applying saved signature..." : hasManagerSignature
                   ? "Signature ready for approval"
                   : "Approver signature required"}
               </p>
@@ -3745,7 +3792,9 @@ export default function EmploymentOfferDocumentPage() {
               <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-sibs-muted">
                 {hasManagerSignature
                   ? "Review the signed Employment Offer, then click Approve Offer below. The standard approval Notes modal will open before final approval."
-                  : "Upload a signature image or draw your signature below before approving this Employment Offer."}
+                  : reusableApproverSignature
+                    ? "Use your saved signature below or upload/draw a replacement. Approval is a separate action."
+                    : "Upload or draw your signature once. It will be saved for your future offers."}
               </p>
             </div>
           </div>
@@ -3799,8 +3848,36 @@ export default function EmploymentOfferDocumentPage() {
           </div>
         </main>
       ) : (
-        <main className="employment-offer-print-area min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-6 sm:px-6 2xl:py-8">
-          <div className="employment-offer-pages">
+        <>
+        {previewScale < 0.999 ? (
+          <div className="employment-offer-no-print flex shrink-0 items-center justify-between gap-2 border-b border-sibs-border bg-slate-50 px-3 py-1.5">
+            <span className="text-[10px] font-semibold text-sibs-muted">
+              {actualSizePreview ? "Swipe to read at full size" : `A4 preview · ${Math.round(previewScale * 100)}%`}
+            </span>
+            <button
+              type="button"
+              aria-pressed={actualSizePreview}
+              onClick={() => {
+                setActualSizePreview((previous) => !previous);
+                if (previewScrollRef.current) previewScrollRef.current.scrollLeft = 0;
+              }}
+              className="shrink-0 rounded-md border border-sibs-border bg-white px-3 py-2 text-xs font-bold text-sibs-navy hover:bg-slate-100"
+            >
+              {actualSizePreview ? "Fit to screen" : "Actual size"}
+            </button>
+          </div>
+        ) : null}
+        <main
+          ref={previewScrollRef}
+          data-actual-size={actualSizePreview && previewScale < 0.999}
+          className="employment-offer-print-area min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-6 sm:px-6 2xl:py-8"
+        >
+          <div
+            ref={previewPagesRef}
+            data-actual-size={actualSizePreview && previewScale < 0.999}
+            style={{ "--offer-preview-scale": actualSizePreview ? 1 : previewScale }}
+            className="employment-offer-pages"
+          >
             {documentPages.map((pageHtml, pageIndex) => (
               <article
                 key={`employment-offer-page-${pageIndex + 1}`}
@@ -3842,17 +3919,23 @@ export default function EmploymentOfferDocumentPage() {
             ))}
           </div>
         </main>
+        </>
       )}
 
-      <footer className="employment-offer-no-print shrink-0 border-t border-sibs-border bg-white px-5 py-3 shadow-[0_-10px_30px_rgba(15,23,42,0.06)]">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-sibs-muted">
+      <footer className="employment-offer-footer employment-offer-no-print min-w-0 shrink-0 overflow-x-auto border-t border-sibs-border bg-white px-3 py-2 shadow-[0_-10px_30px_rgba(15,23,42,0.06)] sm:px-5">
+        <div className="employment-offer-footer-inner mx-auto flex w-max flex-nowrap items-center gap-x-4">
+          <div className="employment-offer-footer-reference flex shrink-0 items-center gap-x-2 whitespace-nowrap text-xs font-semibold text-sibs-muted">
             <FileText size={15} className="text-sibs-navy" />
             <span>Document: <strong className="text-sibs-navy">{offerCode}</strong></span>
             <span>• Revision: <strong className="text-sibs-navy">{documentData?.documentRevision ?? 0}</strong></span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div
+            className="employment-offer-footer-actions flex shrink-0 flex-nowrap items-center justify-center gap-2 whitespace-nowrap"
+            role="group"
+            aria-label="Employment offer actions (scroll horizontally on smaller screens)"
+            tabIndex={0}
+          >
             <button type="button" onClick={() => navigate(-1)} disabled={documentActionBusy} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-sibs-border bg-white px-4 text-xs font-extrabold text-sibs-navy hover:bg-slate-50 disabled:opacity-50">
               <ArrowLeft size={15} /> Back to Offers
             </button>
@@ -3913,7 +3996,15 @@ export default function EmploymentOfferDocumentPage() {
                         : "Upload Signature"}
                   </button>
 
-                  {!hasManagerSignature ? (
+                  {!hasManagerSignature && reusableApproverSignature ? (
+                    <button type="button" onClick={() => void useSavedApproverSignature()}
+                      disabled={documentActionBusy}
+                      className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-sibs-border bg-white px-4 text-xs font-extrabold text-sibs-navy hover:border-sibs-orange disabled:opacity-50">
+                      {signatureReuseChecking ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} className="text-sibs-orange" />}
+                      Use Saved Signature
+                    </button>
+                  ) : null}
+                  {(
                     <button
                       type="button"
                       onClick={() =>
@@ -3926,9 +4017,9 @@ export default function EmploymentOfferDocumentPage() {
                         size={15}
                         className="text-sibs-orange"
                       />
-                      Draw Signature
+                      {hasManagerSignature ? "Redraw Signature" : "Draw Signature"}
                     </button>
-                  ) : null}
+                  )}
 
                   {hasManagerSignature ? (
                     <button

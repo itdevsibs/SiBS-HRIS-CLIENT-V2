@@ -423,6 +423,48 @@ function validateSignatureLikeImage(image) {
   }
 }
 
+// Keep the backing surface independent of CSS size and device pixel ratio.
+const SIGNATURE_CANVAS_WIDTH = 1000;
+const SIGNATURE_CANVAS_HEIGHT = 500;
+const SIGNATURE_STROKE_WIDTH = 4.5;
+
+function signatureCanvasPoint(event, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  // The canvas has no border; its surrounding container supplies the border.
+  // Keep round stroke caps inside the bitmap even at the outer edges.
+  const inset = SIGNATURE_STROKE_WIDTH / 2 + 1;
+  return {
+    x: Math.max(inset, Math.min(canvas.width - inset,
+      (event.clientX - rect.left) * canvas.width / rect.width)),
+    y: Math.max(inset, Math.min(canvas.height - inset,
+      (event.clientY - rect.top) * canvas.height / rect.height)),
+  };
+}
+
+function exportFullDrawnSignature(source) {
+  // Export the entire drawing surface, including blank space. Never trim,
+  // crop to ink bounds, stretch, or use a cover-style image transformation.
+  for (const scale of [1, 0.75, 0.5, 0.35]) {
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.round(source.height * scale));
+    const padding = Math.max(8, Math.round(24 * scale));
+    const output = document.createElement("canvas");
+    output.width = width + padding * 2;
+    output.height = height + padding * 2;
+    const context = output.getContext("2d");
+    if (!context) throw new Error("Unable to prepare the signature image.");
+    context.drawImage(source, 0, 0, source.width, source.height,
+      padding, padding, width, height);
+    const dataUrl = output.toDataURL("image/png");
+    // Server accepts PNGs up to 180,000 decoded bytes.
+    if (dataUrl.startsWith("data:image/png;base64,") && dataUrl.length <= 220000) {
+      return dataUrl;
+    }
+  }
+  throw new Error("Unable to prepare the complete signature within the file size limit. Please try again.");
+}
+
 async function signatureFileToPngDataUrl(file) {
   const allowedTypes = new Set([
     "image/png",
@@ -662,43 +704,15 @@ export default function PublicOfferResponsePage() {
 
       if (!canvas) return;
 
-      const rect = canvas.getBoundingClientRect();
-      const ratio = Math.min(
-        Math.max(window.devicePixelRatio || 1, 1),
-        2,
-      );
-
-      canvas.width = Math.max(
-        Math.round(rect.width * ratio),
-        1,
-      );
-      canvas.height = Math.max(
-        Math.round(rect.height * ratio),
-        1,
-      );
-
       const context = canvas.getContext("2d");
-
       if (!context) return;
 
-      context.setTransform(
-        ratio,
-        0,
-        0,
-        ratio,
-        0,
-        0,
-      );
+      context.setTransform(1, 0, 0, 1, 0, 0);
       context.lineCap = "round";
       context.lineJoin = "round";
-      context.lineWidth = 2.4;
+      context.lineWidth = SIGNATURE_STROKE_WIDTH;
       context.strokeStyle = "rgb(17, 24, 39)";
-      context.clearRect(
-        0,
-        0,
-        rect.width,
-        rect.height,
-      );
+      context.clearRect(0, 0, canvas.width, canvas.height);
 
       drawSignatureDrawingRef.current = false;
       setDrawSignatureHasStroke(false);
@@ -788,12 +802,7 @@ export default function PublicOfferResponsePage() {
 
     if (!canvas) return null;
 
-    const rect = canvas.getBoundingClientRect();
-
-    return {
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
-    };
+    return signatureCanvasPoint(event, canvas);
   }
 
   function handleDrawSignaturePointerDown(event) {
@@ -852,6 +861,10 @@ export default function PublicOfferResponsePage() {
   }
 
   function stopDrawSignature(event) {
+    // Capture the final pointer-up sample before releasing the drawing.
+    if (event?.type === "pointerup" && drawSignatureDrawingRef.current) {
+      handleDrawSignaturePointerMove(event);
+    }
     drawSignatureDrawingRef.current = false;
 
     const canvas = drawSignatureCanvasRef.current;
@@ -911,7 +924,13 @@ export default function PublicOfferResponsePage() {
 
     if (!canvas) return;
 
-    const dataUrl = canvas.toDataURL("image/png");
+    let dataUrl;
+    try {
+      dataUrl = exportFullDrawnSignature(canvas);
+    } catch (error) {
+      setSignatureErrorModal(error.message || "Unable to prepare the signature image.");
+      return;
+    }
 
     setSignatureDataUrl(dataUrl);
     setSignatureFilename("Drawn signature");
@@ -1140,11 +1159,11 @@ export default function PublicOfferResponsePage() {
                               <X size={15} aria-hidden="true" />
                             </button>
                           </div>
-                          <div className="mt-3 flex min-h-24 items-center justify-center rounded-[10px] border border-sibs-border bg-white p-3">
+                          <div className="mt-3 flex min-h-[180px] items-center justify-center rounded-[10px] border border-sibs-border bg-white p-4">
                             <img
                               src={signatureDataUrl}
                               alt="Candidate signature preview"
-                              className="max-h-24 max-w-full object-contain"
+                              className="block h-auto w-auto max-h-[260px] max-w-full shrink-0 object-contain"
                             />
                           </div>
                         </div>
@@ -1273,7 +1292,7 @@ export default function PublicOfferResponsePage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="candidate-draw-signature-title"
-            className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-sibs-border bg-white shadow-2xl"
+            className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-sibs-border bg-white shadow-2xl"
             onClick={(event) =>
               event.stopPropagation()
             }
@@ -1314,30 +1333,34 @@ export default function PublicOfferResponsePage() {
 
             <div className="overflow-y-auto p-5">
               <div className="rounded-[10px] border border-sibs-border bg-sibs-surface p-3">
-                <canvas
-                  ref={drawSignatureCanvasRef}
-                  className="block h-[220px] w-full cursor-crosshair touch-none rounded-[10px] border border-dashed border-sibs-border bg-white"
-                  onPointerDown={
-                    handleDrawSignaturePointerDown
-                  }
-                  onPointerMove={
-                    handleDrawSignaturePointerMove
-                  }
-                  onPointerUp={stopDrawSignature}
-                  onPointerCancel={
-                    stopDrawSignature
-                  }
-                  onPointerLeave={(event) => {
-                    if (event.buttons === 0) {
-                      stopDrawSignature(event);
+                <div className="rounded-[10px] border border-dashed border-sibs-border bg-white">
+                  <canvas
+                    ref={drawSignatureCanvasRef}
+                    width={SIGNATURE_CANVAS_WIDTH}
+                    height={SIGNATURE_CANVAS_HEIGHT}
+                    className="block h-auto w-full cursor-crosshair touch-none"
+                    style={{ aspectRatio: "2 / 1" }}
+                    onPointerDown={
+                      handleDrawSignaturePointerDown
                     }
-                  }}
-                />
+                    onPointerMove={
+                      handleDrawSignaturePointerMove
+                    }
+                    onPointerUp={stopDrawSignature}
+                    onPointerCancel={
+                      stopDrawSignature
+                    }
+                    onPointerLeave={(event) => {
+                      if (event.buttons === 0) {
+                        stopDrawSignature(event);
+                      }
+                    }}
+                  />
+                </div>
 
                 <p className="mt-2 text-xs font-medium leading-5 text-sibs-muted">
-                  Draw only your signature. It will be
-                  attached to the Employment Offer exactly
-                  like an uploaded signature image.
+                  Draw your complete signature inside the box.
+                  The entire drawing will be preserved without cropping.
                 </p>
               </div>
             </div>

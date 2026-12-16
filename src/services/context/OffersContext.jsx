@@ -1839,18 +1839,40 @@ export function OffersProvider({ children }) {
 
       window.dispatchEvent(new Event("ta-pipeline-candidates-updated"));
 
+      // Use the server's outcome, not the locally predicted approval summary.
+      const confirmedApprovalSummary = cleanText(response?.approvalSummary);
+      const deliveryStatus = cleanText(response?.offerEmailDeliveryStatus);
+      const emailSent =
+        response?.success === true &&
+        confirmedApprovalSummary === "Approved" &&
+        deliveryStatus === "sent";
+
       openStatusModal({
-        type: "success",
-        title: status === "Approved" ? "Offer Approved" : "Offer Rejected",
+        type: deliveryStatus === "failed" ? "error" : "success",
+        title:
+          confirmedApprovalSummary === "Approved"
+            ? deliveryStatus === "failed" ? "Offer Approved — Email Failed" : "Offer Approved"
+            : confirmedApprovalSummary === "Rejected"
+              ? "Offer Rejected"
+              : "Offer Approval Updated",
         message:
-          nextApprovalStatus === "Approved"
-            ? response?.offerEmailDeliveryStatus === "failed"
-              ? "The offer was approved, but the candidate email could not be sent."
-              : "The offer was approved and sent to the candidate for Accept or Negotiate response."
-            : nextApprovalStatus === "Rejected"
-              ? "The offer was rejected successfully."
-              : "Your offer approval update was saved.",
+          emailSent
+            ? "The offer was approved and sent to the candidate for Accept or Negotiate response."
+            : confirmedApprovalSummary === "Approved"
+              ? deliveryStatus === "failed"
+                ? "The offer was approved, but the candidate email could not be sent."
+                : "The offer was approved, but email delivery has not been confirmed."
+              : confirmedApprovalSummary === "Rejected"
+                ? "The offer was rejected successfully."
+                : "Your offer approval update was saved.",
       });
+
+      // The document page navigates only when the API confirms delivery.
+      return {
+        success: response?.success === true,
+        approvalSummary: confirmedApprovalSummary,
+        offerEmailDeliveryStatus: deliveryStatus,
+      };
     } catch (error) {
       console.error("Offer approval update error:", error);
 

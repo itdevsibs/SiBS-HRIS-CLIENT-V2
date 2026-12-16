@@ -1,3 +1,5 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
+import SelectDropdown from "@/components/ui/SelectDropdown";
 import { useState } from "react";
 import { useNHO } from "../NHOContext";
 import {
@@ -71,25 +73,23 @@ function NHOITEndorsementView({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Quick Applicant Selector */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 w-full sm:w-80 items-center gap-1.5">
             <span className="sibs-text-micro text-sibs-muted font-bold">Applicant:</span>
-            <select
+            <SelectDropdown
+              label="Applicant"
+              hideLabel
               value={activeApplicant.id}
-              onChange={(e) => {
-                const found = applicants.find((a) => a.id === e.target.value);
+              options={applicants.map((a) => ({ value: a.id, label: `${a.fullName} (${a.applicantNumber})` }))}
+              onChange={(value) => {
+                const found = applicants.find((a) => a.id === value);
                 if (found) {
                   setSelectedApplicantId(found.id);
                   if (onSelectApplicant) onSelectApplicant(found);
                 }
               }}
-              className="px-2.5 py-1.5 bg-white border border-sibs-border rounded-xl sibs-text-micro font-bold text-sibs-navy hover:border-sibs-orange transition-colors focus:outline-none cursor-pointer"
-            >
-              {applicants.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.fullName} ({a.applicantNumber})
-                </option>
-              ))}
-            </select>
+              clearable={false}
+              placeholder="Applicant"
+            />
           </div>
 
           {onOpenAttendance && (
@@ -244,7 +244,7 @@ function NHOITEndorsementView({
               Physical Clearance Date
             </span>
             <span className="font-extrabold text-sibs-navy text-xs block mt-1">
-              {activeApplicant.clearedDate || "—"}
+              {formatNhoDate(activeApplicant.clearedDate, "—")}
             </span>
             <span className="sibs-text-micro text-sibs-muted">
               Venue: {activeApplicant.reportingLocation.split(",")[0]}
@@ -266,7 +266,7 @@ function NHOITEndorsementView({
         <div className="pt-3 flex items-center justify-between border-t border-sibs-border">
           <span className="sibs-text-micro text-sibs-muted">
             {activeApplicant.itEndorsed && activeApplicant.itRequestStatus !== "Needs Correction"
-              ? `Endorsed by ${activeApplicant.itEndorsedBy} on ${activeApplicant.itEndorsedAt}`
+              ? `Endorsed by ${activeApplicant.itEndorsedBy} on ${formatNhoDate(activeApplicant.itEndorsedAt)}`
               : isEligible
               ? "All 9 mandatory conditions passed. Ready for explicit TA endorsement."
               : "Endorsement locked until all 9 mandatory conditions pass."}

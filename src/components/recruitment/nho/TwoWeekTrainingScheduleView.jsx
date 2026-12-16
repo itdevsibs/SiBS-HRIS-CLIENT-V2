@@ -1,3 +1,4 @@
+import { formatNhoDate } from "@/components/recruitment/nho/nhoDateDisplay";
 import React, { useState } from "react";
 import {
   Calendar,
@@ -91,16 +92,7 @@ function TwoWeekTrainingScheduleView({
     setSelectedDayNumber(prev);
   };
 
-  const formatFullDate = (dateStr, dayOfWeek) => {
-    const parts = dateStr.split("-");
-    if (parts.length === 3) {
-      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const mIdx = parseInt(parts[1], 10) - 1;
-      const monthName = months[mIdx] || parts[1];
-      return `${dayOfWeek}, ${monthName} ${parts[2]}, ${parts[0]}`;
-    }
-    return `${dayOfWeek}, ${dateStr}`;
-  };
+  const formatFullDate = (dateStr, dayOfWeek) => `${dayOfWeek}, ${formatNhoDate(dateStr)}`;
 
   return (
     <div className="space-y-3 font-jakarta">

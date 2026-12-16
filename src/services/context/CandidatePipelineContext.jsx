@@ -426,7 +426,7 @@ async function completeCandidatePipelineInterview(id, payload = {}) {
 async function submitCandidatePipelineFinalInterview(id, payload = {}) {
   try {
     const res = await api.post(
-      `/api/candidate-pipeline/${id}/final-interview/submit`,
+      `/api/candidate-pipeline/${encodeURIComponent(id)}/final-interview/submit`,
       payload,
       {
         withCredentials: true,
@@ -1833,6 +1833,7 @@ export function CandidatePipelineProvider({ children }) {
       refresh = false,
       successEvent = true,
       showSuccessModal = true,
+      showErrorModal = true,
       mergeResponseCandidate = true,
       successTitle = "Process Completed",
       successMessage = "",
@@ -1974,7 +1975,7 @@ export function CandidatePipelineProvider({ children }) {
       );
 
       setLoadError(message);
-      showError(message, errorTitle);
+      if (showErrorModal) showError(message, errorTitle);
 
       return {
         success: false,
@@ -3658,48 +3659,30 @@ export function CandidatePipelineProvider({ children }) {
     answers = {},
     fieldsSnapshot = [],
     scoreSummary = {},
+    aiQuestionSetSnapshot = null,
+    aiQuestionResponses = {},
   }) {
-    const resolvedCandidateApplicationId =
-      candidateApplicationId || effectiveCandidateApplicationId || "";
+    const publicId = cleanText(candidateId);
+    const resolvedCandidateApplicationId = cleanText(
+      candidateApplicationId || effectiveCandidateApplicationId,
+    );
 
-    const matchedCandidate = candidateList.find((candidate) => {
-      return (
-        String(candidate.candidateId || "") === String(candidateId || "") ||
-        String(candidate.candidateApplicationId || "") ===
-          String(resolvedCandidateApplicationId || "") ||
-        String(candidate.applicationId || "") ===
-          String(resolvedCandidateApplicationId || "") ||
-        String(candidate.id || "") === String(resolvedCandidateApplicationId || "")
-      );
-    });
-
-    if (!matchedCandidate) {
-      console.warn("FINAL INTERVIEW SUBMIT: Candidate not found", {
-        candidateId,
-        candidateApplicationId: resolvedCandidateApplicationId,
-      });
-
-      const message = "Candidate was not found for final interview submission.";
-      showError(message);
-      return {
-        success: false,
-        message,
-      };
+    // The board is paginated and can be unmounted or stale on this route.
+    // Submit using the two explicit identity namespaces; the server resolves
+    // the canonical pipeline row. Never substitute an application ID for a PK.
+    if (!publicId || publicId === "—" ||
+        !resolvedCandidateApplicationId || resolvedCandidateApplicationId === "—") {
+      return { success: false, message: "Candidate and application IDs are required. Reopen the saved interview form from Candidate Pipeline." };
     }
 
-    const id = getCandidateRecordId(matchedCandidate);
     const finalFormId = formId || "default-job-evaluation";
     const finalFormName = formName || "Job Evaluation Form";
 
     const response = await runCandidateAction(
       () =>
-        submitCandidatePipelineFinalInterview(id, {
-          candidateId: matchedCandidate.candidateId || candidateId || "",
-          candidateApplicationId:
-            matchedCandidate.candidateApplicationId ||
-            matchedCandidate.id ||
-            resolvedCandidateApplicationId ||
-            "",
+        submitCandidatePipelineFinalInterview(publicId, {
+          candidateId: publicId,
+          candidateApplicationId: resolvedCandidateApplicationId,
           positionId: positionId || "",
           formId: finalFormId,
           submissionId: submissionId || undefined,
@@ -3708,11 +3691,14 @@ export function CandidatePipelineProvider({ children }) {
           answers,
           fieldsSnapshot,
           scoreSummary,
+          aiQuestionSetSnapshot,
+          aiQuestionResponses,
           interviewNotes: "Final interview form was submitted.",
           remarks: "Final interview / job evaluation submitted.",
         }),
       {
         showSuccessModal: false,
+        showErrorModal: false,
       },
     );
 

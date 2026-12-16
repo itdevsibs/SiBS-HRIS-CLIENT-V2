@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -233,7 +234,42 @@ function getQuestionSignature(questions = []) {
   );
 }
 
+// Master Folder cards carry the exact persisted form ID and position, not a title.
+const sameIdentifier = (a, b) =>
+  String(a ?? "").trim().toUpperCase() === String(b ?? "").trim().toUpperCase();
+
+function matchesLinkedForm(form, formId, position, formKey) {
+  return !!form &&
+    String(form.databaseFormId ?? form.database_form_id ?? "") === formId &&
+    sameIdentifier(form.positionId ?? form.position_id, position) &&
+    String(form.formId ?? form.form_id ?? form.id ?? "") === formKey &&
+    sameIdentifier(form.status, "Active");
+}
+
 export default function ApplicationQuestionsFormSettings() {
+  const [params, setParams] = useSearchParams();
+  const formId = params.get("masterFormId");
+  const position = params.get("masterPosition");
+  const formKey = params.get("masterFormKey");
+  const isLinkedRequest = formId !== null || position !== null || formKey !== null;
+  const clearLink = () => {
+    const next = new URLSearchParams(params);
+    ["masterFormId", "masterPosition", "masterFormKey"].forEach(key => next.delete(key));
+    setParams(next, { replace: true });
+  };
+  return <ApplicationQuestionsFormContent
+    key={JSON.stringify([formId, position, formKey])}
+    isLinkedRequest={isLinkedRequest}
+    linkedFormId={formId || ""}
+    linkedPosition={position || ""}
+    linkedFormKey={formKey || ""}
+    clearLink={clearLink}
+  />;
+}
+
+function ApplicationQuestionsFormContent({
+  isLinkedRequest, linkedFormId, linkedPosition, linkedFormKey, clearLink,
+}) {
   const {
     availablePositions,
     positionsLoading,
@@ -241,7 +277,8 @@ export default function ApplicationQuestionsFormSettings() {
     refreshAvailablePositions,
   } = useRecruitmentSettings();
 
-  const [mode, setMode] = useState("table");
+  const [mode, setMode] = useState(isLinkedRequest ? "linked-loading" : "table");
+  const [linkedError, setLinkedError] = useState("");
   const [selectedPositionId, setSelectedPositionId] = useState("");
   const [applicationForms, setApplicationForms] = useState([]);
   const [activeApplicationForm, setActiveApplicationForm] = useState(null);
@@ -335,7 +372,7 @@ export default function ApplicationQuestionsFormSettings() {
       (position) =>
         String(getPositionId(position)) === String(selectedPositionId),
     ) ||
-    positionsForApplicationForms[0] ||
+    (!isLinkedRequest ? positionsForApplicationForms[0] : null) ||
     {};
   const applicationFormsTotalPages = Math.max(
     1,
@@ -395,6 +432,24 @@ export default function ApplicationQuestionsFormSettings() {
     }
   }, []);
 
+  const applyLoadedForm = useCallback((form) => {
+    const sections = dedupeApplicationSections(
+      Array.isArray(form?.sections)
+        ? form.sections.map(normalizeSection)
+        : [],
+    );
+    const nextSections = sections;
+    const nextQuestions = nextSections.flatMap((section) =>
+      Array.isArray(section.questions) ? section.questions : [],
+    );
+
+    setActiveApplicationForm(form);
+    setApplicationSections(nextSections);
+    setInitialSignature(getQuestionSignature(nextQuestions));
+    setCollapsedSectionIds([]);
+    setPreviewQuestionId("");
+  }, []);
+
   const loadApplicationFormForPosition = useCallback(async (positionId) => {
     if (!positionId) return;
 
@@ -403,22 +458,18 @@ export default function ApplicationQuestionsFormSettings() {
     try {
       const response = await getApplicationFormByPosition(positionId);
       const form = response?.data || null;
-      const sections = dedupeApplicationSections(
-        Array.isArray(form?.sections)
-          ? form.sections.map(normalizeSection)
-          : [],
-      );
-      const nextSections = sections;
-      const nextQuestions = nextSections.flatMap((section) =>
-        Array.isArray(section.questions) ? section.questions : [],
-      );
-
-      setActiveApplicationForm(form);
-      setApplicationSections(nextSections);
-      setInitialSignature(getQuestionSignature(nextQuestions));
-      setCollapsedSectionIds([]);
-      setPreviewQuestionId("");
+      if (isLinkedRequest && !matchesLinkedForm(form, linkedFormId, linkedPosition, linkedFormKey)) {
+        throw new Error("The selected form is no longer available or no longer matches this Master Folder entry.");
+      }
+      applyLoadedForm(form);
     } catch (error) {
+      if (isLinkedRequest) {
+        setActiveApplicationForm(null);
+        setApplicationSections([]);
+        setLinkedError(getApiMessage(error, "Failed to load the selected form."));
+        setMode("linked-error");
+        return;
+      }
       setStatusModal({
         open: true,
         type: "error",
@@ -431,11 +482,55 @@ export default function ApplicationQuestionsFormSettings() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyLoadedForm, isLinkedRequest, linkedFormId, linkedPosition, linkedFormKey]);
 
   useEffect(() => {
-    void loadApplicationFormList();
-  }, [loadApplicationFormList]);
+    if (!isLinkedRequest) {
+      void loadApplicationFormList();
+      return;
+    }
+    let active = true;
+    async function openLinkedForm() {
+      try {
+        if (!/^[1-9]\d{0,18}$/.test(linkedFormId) ||
+            !linkedPosition.trim() || linkedPosition.length > 100 ||
+            !linkedFormKey.trim() || linkedFormKey.length > 191) {
+          throw new Error("This Master Folder form link is incomplete or invalid.");
+        }
+        const response = await getApplicationForms();
+        if (!active) return;
+        const rows = Array.isArray(response?.data) ? response.data
+          : Array.isArray(response?.forms) ? response.forms : [];
+        const matches = rows.filter(row =>
+          sameIdentifier(row.positionId ?? row.position_id, linkedPosition) &&
+          String(row.formKey ?? row.form_key ?? "") === linkedFormKey &&
+          sameIdentifier(row.status, "Active")
+        );
+        if (matches.length !== 1 || !getPositionId(matches[0])) {
+          throw new Error("The exact screening form is no longer available for this position.");
+        }
+        const positionId = getPositionId(matches[0]);
+        const detail = await getApplicationFormByPosition(positionId);
+        if (!active) return;
+        const form = detail?.data;
+        if (!matchesLinkedForm(form, linkedFormId, linkedPosition, linkedFormKey)) {
+          throw new Error("The saved screening form no longer matches this Master Folder entry.");
+        }
+        setApplicationForms(rows);
+        setSelectedPositionId(positionId);
+        applyLoadedForm(form);
+        setMode("editor");
+      } catch (error) {
+        if (!active) return;
+        setLinkedError(getApiMessage(error, "Failed to open the selected screening form."));
+        setMode("linked-error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void openLinkedForm();
+    return () => { active = false; };
+  }, [isLinkedRequest, linkedFormId, linkedPosition, linkedFormKey, loadApplicationFormList, applyLoadedForm]);
 
   useEffect(() => {
     setApplicationFormsPage(1);
@@ -599,7 +694,15 @@ export default function ApplicationQuestionsFormSettings() {
     void loadApplicationFormForPosition(positionId);
   }
 
+  function backToForms() {
+    if (isLinkedRequest) clearLink();
+    else setMode("table");
+  }
+
   async function handleSave() {
+    if (loading || saving || (isLinkedRequest && (
+      !selectedPositionId || !matchesLinkedForm(activeApplicationForm, linkedFormId, linkedPosition, linkedFormKey)
+    ))) return;
     const formName = String(
       activeApplicationForm?.formName ||
         activeApplicationForm?.form_name ||
@@ -650,7 +753,7 @@ export default function ApplicationQuestionsFormSettings() {
       );
 
       const response = await saveApplicationFormByPosition(
-        getPositionId(selectedPosition),
+        selectedPositionId || getPositionId(selectedPosition),
         {
           formName,
           status: activeApplicationForm?.status || "Active",
@@ -697,6 +800,28 @@ export default function ApplicationQuestionsFormSettings() {
     } finally {
       setSaving(false);
     }
+  }
+
+  if (mode === "linked-loading" || mode === "linked-error") {
+    return (
+      <div className="sibs-card p-8 text-center font-jakarta">
+        {mode === "linked-loading" ? (
+          <div role="status" className="flex items-center justify-center gap-2 text-sm font-semibold text-sibs-navy">
+            <Loader2 className="h-5 w-5 animate-spin text-sibs-orange" />
+            Opening selected screening form...
+          </div>
+        ) : (
+          <div role="alert" className="space-y-3">
+            <h3 className="font-heading text-base font-bold text-sibs-navy">Screening Form Unavailable</h3>
+            <p className="text-sm text-sibs-muted">{linkedError}</p>
+            <a className="sibs-btn-secondary inline-flex items-center gap-2" href="/hr-master-folder">
+              <ArrowLeft size={14} /> Back to SiBS Master Folder
+            </a>
+            <button type="button" className="sibs-btn-secondary ml-2" onClick={backToForms}>View screening forms</button>
+          </div>
+        )}
+      </div>
+    );
   }
 
   if (mode === "table") {
@@ -986,17 +1111,22 @@ export default function ApplicationQuestionsFormSettings() {
         <div className="flex flex-wrap items-center gap-3 border-b border-sibs-border pb-3">
           <button
             type="button"
-            onClick={() => setMode("table")}
+            onClick={backToForms}
             className="sibs-btn-secondary inline-flex h-9 items-center justify-center gap-2 px-3 text-xs font-bold text-sibs-navy"
           >
             <ArrowLeft size={14} className="text-sibs-orange" />
             Back to Forms
           </button>
+          {isLinkedRequest && (
+            <a href="/hr-master-folder" className="sibs-btn-secondary inline-flex h-9 items-center justify-center gap-2 px-3 text-xs font-bold text-sibs-navy">
+              <ArrowLeft size={14} /> Back to Master Folder
+            </a>
+          )}
           <span className="hidden h-5 w-px bg-sibs-border sm:inline-flex" />
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-semibold text-sibs-grey-4">
             <button
               type="button"
-              onClick={() => setMode("table")}
+              onClick={backToForms}
               className="rounded px-1 py-0.5 text-sibs-navy transition hover:bg-sibs-surface hover:text-sibs-orange focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sibs-border"
             >
               Settings
@@ -1004,7 +1134,7 @@ export default function ApplicationQuestionsFormSettings() {
             <span className="text-sibs-grey-3">/</span>
             <button
               type="button"
-              onClick={() => setMode("table")}
+              onClick={backToForms}
               className="rounded px-1 py-0.5 text-sibs-navy transition hover:bg-sibs-surface hover:text-sibs-orange focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sibs-border"
             >
               Position-based Application Forms
@@ -1565,7 +1695,7 @@ export default function ApplicationQuestionsFormSettings() {
           <div className="mt-5 flex flex-col gap-3 border-t border-sibs-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="button"
-              onClick={() => setMode("table")}
+              onClick={backToForms}
               className="sibs-btn-secondary inline-flex h-10 items-center gap-2 px-4 text-xs font-bold text-sibs-navy"
             >
               <ArrowLeft size={15} />

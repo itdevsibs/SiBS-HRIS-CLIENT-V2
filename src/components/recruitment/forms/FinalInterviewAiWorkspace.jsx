@@ -148,6 +148,11 @@ export default function FinalInterviewAiWorkspace({
     answers[noteKey] ?? savedResponse?.supplementaryNote ?? "";
 
   const isReadOnly = requestedViewMode || isSubmittedView || isSubmitting;
+  // Match the step-navigation requirement: only active, approved questions need a response.
+  const remarksRequired = Boolean(activeQuestion && approvedQuestions.some((question) =>
+    question === activeQuestion ||
+    (question.questionId && activeQuestion.questionId && question.questionId === activeQuestion.questionId)
+  ));
 
   return (
     <section
@@ -515,9 +520,11 @@ export default function FinalInterviewAiWorkspace({
                         className="sibs-field-label block"
                       >
                         Interviewer Remarks / Candidate Response
+                        {remarksRequired && <span className="ml-1 text-red-500" aria-hidden="true">*</span>}
                       </label>
                       <textarea
                         id={remarksKey}
+                        aria-required={remarksRequired || undefined}
                         rows={3}
                         value={currentRemarks}
                         disabled={isReadOnly}
