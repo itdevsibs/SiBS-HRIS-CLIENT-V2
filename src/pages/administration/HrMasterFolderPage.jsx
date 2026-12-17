@@ -41,7 +41,7 @@ const isTemplate = row => Object.prototype.hasOwnProperty.call(templateRoutes, r
 const isLinked = row => row.source === "jd" || row.source === "orientation" || isTemplate(row);
 const emptyForm = { title: "", category: "", description: "" };
 const emptyList = { data: [], total: 0, page: 1, pageSize: 20, categoryCounts: null, canManage: false, sourceWarnings: [] };
-const accept = ".pdf,.docx,.xlsx,.pptx,.csv,.txt,.png,.jpg,.jpeg,.webp";
+const accept = ".pdf,.doc,.docx,.xlsx,.pptx,.csv,.txt,.png,.jpg,.jpeg,.webp";
 function readableSize(value) {
   if (value == null) return "Digital record";
   const bytes = Number(value);
@@ -67,6 +67,7 @@ function fileAppearance(row) {
   if (isTemplate(row)) return { Icon: FileText, label: row.source === "screening" ? "SCREENING FORM" : "INTERVIEW FORM", tone: "text-sibs-primary-1", surface: "bg-sibs-surface" };
   if (row.source === "jd") return { Icon: FileText, label: "JOB DESCRIPTION", tone: "text-sibs-primary-1", surface: "bg-sibs-surface" };
   if (imageMime[extension]) return { Icon: FileImage, label: extension.toUpperCase(), tone: "text-sibs-primary-1", surface: "bg-sibs-surface", mime: imageMime[extension] };
+  if (["doc", "docx"].includes(extension)) return { Icon: FileText, label: extension.toUpperCase(), tone: "text-blue-700", surface: "bg-blue-50" };
   if (["xlsx", "csv"].includes(extension)) return { Icon: FileSpreadsheet, label: extension.toUpperCase(), tone: "text-emerald-700", surface: "bg-emerald-50" };
   if (extension === "pptx") return { Icon: Presentation, label: "PPTX", tone: "text-orange-700", surface: "bg-orange-50" };
   if (extension === "pdf") return { Icon: FileText, label: "PDF", tone: "text-red-700", surface: "bg-red-50" };
@@ -504,7 +505,7 @@ function MasterFolderContent() {
                 setFile(selected);
                 if (selected) setForm(f => ({ ...f, title: f.title || selected.name.replace(/\.[^.]+$/, "").slice(0, 180) }));
               }} />
-              <span className="mt-2 block font-normal text-sibs-muted">PDF, Word, Excel, PowerPoint, CSV, TXT and images. Maximum 10 MB. No macro-enabled files.</span>
+              <span className="mt-2 block font-normal text-sibs-muted">PDF, Word (.doc / .docx), Excel, PowerPoint, CSV, TXT and images. Maximum 10 MB. No macro-enabled files.</span>
             </label>}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" onClick={closeEditor} disabled={busy} className="sibs-btn-secondary">Cancel</button>

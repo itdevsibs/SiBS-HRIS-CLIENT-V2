@@ -16,7 +16,7 @@ import { lockBodyScroll, unlockBodyScroll } from "../../lib/utils/modalScrollLoc
  * - Container pop-in (.sibs-modal-pop-in)
  * - Standardized SiBS Navy header (default) or White header variant
  * - Gradient top accent bar (.sibs-top-accent) on white variant
- * - ESC key and backdrop click listeners
+ * - ESC key support; backdrop clicks are ignored by default and never pass through
  * - Body scroll locking with nested counter and clean restoration
  * - Accessible keyboard focus trap & restoration
  * - Centered mobile layout by default, optional mobileBottomSheet
@@ -34,7 +34,7 @@ export default function ModalShell({
   zIndex = "z-[9999]",
   children,
   footer,
-  closeOnBackdrop = true,
+  closeOnBackdrop = false,
   closeOnEscape = true,
   // Optional nested-dialog controls; defaults preserve existing ModalShell behavior.
   closeDisabled = false,
@@ -249,9 +249,13 @@ export default function ModalShell({
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 sibs-modal-blur sibs-modal-backdrop-in transition-opacity"
+        className="pointer-events-auto fixed inset-0 sibs-modal-blur sibs-modal-backdrop-in transition-opacity"
         aria-hidden="true"
-        onClick={closeOnBackdrop ? requestClose : undefined}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (closeOnBackdrop) requestClose();
+        }}
       />
 
       {/* Dialog container */}

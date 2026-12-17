@@ -24,6 +24,7 @@ import {
   FileCog,
   FileText,
   FolderOpen,
+  FolderLock,
   Headset,
   IdCard,
   HeartHandshake,
@@ -1591,6 +1592,25 @@ export default function Sidebar() {
     },
   ];
 
+  const employeeRecordsMenu = [
+    { name: "Lockers Tracker", icon: FolderLock, path: "/employee-records/lockers", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+    {
+      name: "BIR 2316 Folder",
+      icon: FolderLock,
+      path: "/employee-records/bir-2316",
+      allowedUsers: [2, 3, 7],
+      useRawAdminAccess: true,
+    },
+    { name: "Statutory Backlogs", icon: FileClock, path: "/employee-records/statutory-backlogs", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+    { name: "BIR ORUS Reference Guide", icon: BookOpen, path: "/employee-records/bir-orus-guide", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+    { name: "HRIS Credentials (Format)", icon: FileText, path: "/employee-records/hris-credentials-format", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+    { name: "Blue Box Tracker", icon: Gift, path: "/employee-records/blue-box", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+    { name: "Front Desk Files", icon: FolderOpen, path: "/employee-records/front-desk-files", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+    { name: "Contract Progression Updates", icon: ClipboardCheck, path: "/employee-records/contracts/progression", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+    { name: "Contracts / NOSA Files", icon: FolderOpen, path: "/employee-records/contracts/files", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+    { name: "Offboarding Files", icon: FolderOpen, path: "/employee-records/offboarding/files", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+  ];
+
   const adminNavigationGroups = [
     {
       id: "workforce-planning",
@@ -1614,6 +1634,12 @@ export default function Sidebar() {
       ].filter(Boolean),
     },
     {
+      id: "employee-records",
+      name: "Employee Records",
+      icon: FolderOpen,
+      items: employeeRecordsMenu,
+    },
+    {
       id: "onboarding",
       name: "Onboarding",
       icon: ClipboardCheck,
@@ -1622,6 +1648,32 @@ export default function Sidebar() {
         recruitmentMenu.find((item) => item.path === "/recruitment/esep-coaching"),
         recruitmentMenu.find((item) => item.path === "/recruitment/trainer-monitoring"),
       ].filter(Boolean),
+    },
+    {
+      id: "offboarding",
+      name: "Offboarding",
+      icon: ClipboardCheck,
+      items: [
+        { name: "Offboarding Tracker GST", icon: ClipboardList, path: "/employee-records/offboarding/tracker", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+        { name: "Exit Interview Responses", icon: FileText, path: "/employee-records/offboarding/exit-interviews", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+      ],
+    },
+    {
+      id: "employee-engagement",
+      name: "Employee Engagement",
+      icon: HeartHandshake,
+      items: [
+        { name: "Employee Retention Program", icon: HeartHandshake, path: "/employee-engagement/retention-program", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+      ],
+    },
+    {
+      id: "employee-relations",
+      name: "Employee Relations",
+      icon: ShieldCheck,
+      items: [
+        { name: "ER Violation Tracker", icon: AlertTriangle, path: "/employee-relations/er-violations", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+        { name: "Forced Leave Tracker", icon: ClipboardList, path: "/employee-relations/forced-leave", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
+      ],
     },
     {
       id: "recruitment-operations",
