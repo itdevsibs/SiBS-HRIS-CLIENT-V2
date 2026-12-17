@@ -97,6 +97,21 @@ const InsightsPage = lazyWithRetry(() => import("./pages/insights/InsightsPage")
 // Administration
 const DepartmentsPage = lazyWithRetry(() => import("./pages/administration/DepartmentsPage"));
 const HrMasterFolderPage = lazyWithRetry(() => import("./pages/administration/HrMasterFolderPage"));
+const LockersTrackerPage = lazyWithRetry(() => import("./pages/employee/LockersTrackerPage"));
+const Bir2316FolderPage = lazyWithRetry(() => import("./pages/employee/Bir2316FolderPage"));
+const StatutoryBacklogsPage = lazyWithRetry(() => import("./pages/employee/StatutoryBacklogsPage"));
+const BirOrusReferenceGuidePage = lazyWithRetry(() => import("./pages/employee/BirOrusReferenceGuidePage"));
+const HrisCredentialsFormatPage = lazyWithRetry(() => import("./pages/employee/HrisCredentialsFormatPage"));
+const BlueBoxTrackerPage = lazyWithRetry(() => import("./pages/employee/BlueBoxTrackerPage"));
+const FrontDeskFilesPage = lazyWithRetry(() => import("./pages/employee/FrontDeskFilesPage"));
+const ContractProgressionUpdatesPage = lazyWithRetry(() => import("./pages/employee/ContractProgressionUpdatesPage"));
+const ContractsNosaFilesPage = lazyWithRetry(() => import("./pages/employee/ContractsNosaFilesPage"));
+const OffboardingTrackerPage = lazyWithRetry(() => import("./pages/employee/OffboardingTrackerPage"));
+const OffboardingFilesPage = lazyWithRetry(() => import("./pages/employee/OffboardingFilesPage"));
+const ExitInterviewResponsesPage = lazyWithRetry(() => import("./pages/employee/ExitInterviewResponsesPage"));
+const EmployeeRetentionProgramPage = lazyWithRetry(() => import("./pages/employee/EmployeeRetentionProgramPage"));
+const ErViolationTrackerPage = lazyWithRetry(() => import("./pages/employee/ErViolationTrackerPage"));
+const ForcedLeaveTrackerPage = lazyWithRetry(() => import("./pages/employee/ForcedLeaveTrackerPage"));
 const OfficeLocationsPage = lazyWithRetry(() => import("./pages/administration/OfficeLocationsPage"));
 
 // The assessment portal has a separate root and session provider.  A full
@@ -727,6 +742,22 @@ function MainApplicationRoutes() {
 
       {/* ADMINISTRATION */}
       <Route path="/hr-master-folder" element={<PrivateRoute><HrMasterFolderPage /></PrivateRoute>} />
+      <Route path="/employee-records/lockers" element={<PrivateRoute><LockersTrackerPage /></PrivateRoute>} />
+      <Route path="/employee-records/bir-2316" element={<PrivateRoute><Bir2316FolderPage /></PrivateRoute>} />
+      <Route path="/employee-records/statutory-backlogs" element={<PrivateRoute><StatutoryBacklogsPage /></PrivateRoute>} />
+      <Route path="/employee-records/bir-orus-guide" element={<PrivateRoute><BirOrusReferenceGuidePage /></PrivateRoute>} />
+      <Route path="/employee-records/hris-credentials-format" element={<PrivateRoute><HrisCredentialsFormatPage /></PrivateRoute>} />
+      <Route path="/employee-records/blue-box" element={<PrivateRoute><BlueBoxTrackerPage /></PrivateRoute>} />
+      <Route path="/employee-records/front-desk-files" element={<PrivateRoute><FrontDeskFilesPage /></PrivateRoute>} />
+      <Route path="/employee-records/contracts/progression" element={<PrivateRoute><ContractProgressionUpdatesPage /></PrivateRoute>} />
+      <Route path="/employee-records/contracts/files" element={<PrivateRoute><ContractsNosaFilesPage /></PrivateRoute>} />
+      <Route path="/employee-records/offboarding/files" element={<PrivateRoute><OffboardingFilesPage /></PrivateRoute>} />
+      <Route path="/employee-records/offboarding/tracker" element={<PrivateRoute><OffboardingTrackerPage /></PrivateRoute>} />
+      <Route path="/employee-records/offboarding/exit-interviews" element={<PrivateRoute><ExitInterviewResponsesPage /></PrivateRoute>} />
+      <Route path="/employee-engagement/retention-program" element={<PrivateRoute><EmployeeRetentionProgramPage /></PrivateRoute>} />
+      <Route path="/employee-relations/er-violations" element={<PrivateRoute><ErViolationTrackerPage /></PrivateRoute>} />
+      <Route path="/employee-relations/forced-leave" element={<PrivateRoute><ForcedLeaveTrackerPage /></PrivateRoute>} />
+      <Route path="/employee-records/bir-backlogs" element={<Navigate to="/employee-records/statutory-backlogs" replace />} />
       <Route
         path="/departments"
         element={
