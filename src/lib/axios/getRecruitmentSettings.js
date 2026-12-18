@@ -380,12 +380,14 @@ export async function updateHeadcountRequestStatus(
 
 export async function getRecruitmentHolidays({
   includeInactive = true,
+  forceRefresh = false,
 } = {}) {
   const res = await api.get(
     "/api/recruitment-settings/holidays",
     {
       params: {
         includeInactive: includeInactive ? "1" : "0",
+        refresh: forceRefresh ? "1" : "0",
         _t: Date.now(),
       },
       withCredentials: true,

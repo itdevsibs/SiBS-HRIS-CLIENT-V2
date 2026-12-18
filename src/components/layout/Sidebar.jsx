@@ -24,7 +24,6 @@ import {
   FileCog,
   FileText,
   FolderOpen,
-  FolderLock,
   Headset,
   IdCard,
   HeartHandshake,
@@ -76,12 +75,15 @@ import {
   getVisibleSidebarGroups,
   hasSidebarGroupAttention,
   isSidebarGroupActive,
+  isSidebarMenuItemActive,
 } from "../../lib/utils/sidebarNavigation";
 import {
   DASHBOARD_ACCESS,
   getDefaultDashboardPath,
   isEmployeeAllowedPath,
 } from "../../config/accessControl";
+
+import { HR_SETTINGS_MODULE_PATHS, canViewHrSettingsGroups } from "../../config/hrSettingsNavigation";
 
 const APPROVAL_MODULES = [
   "Attrition",
@@ -1456,6 +1458,8 @@ export default function Sidebar() {
       allowedUsers: [1, 2, 3, 6, 7],
       notificationKey: "candidatePipelineActive",
     },
+    { name: "Mabini Hiring", icon: MapPin, path: "/recruitment/hiring-trackers/mabini", allowedUsers: [1, 2, 3, 6, 7], useRawAdminAccess: true },
+    { name: "Support / Shared Services", icon: BriefcaseBusiness, path: "/recruitment/hiring-trackers/shared-services", allowedUsers: [1, 2, 3, 6, 7], useRawAdminAccess: true },
     {
       name: "Offers",
       icon: Gift,
@@ -1538,6 +1542,7 @@ export default function Sidebar() {
       name: "Recruitment Settings",
       icon: FileCog,
       path: "/settings/recruitment",
+      activePaths: canViewHrSettingsGroups(user) ? HR_SETTINGS_MODULE_PATHS : [],
       allowedUsers: [1, 2, 3, 6, 7],
     },
     {
@@ -1592,25 +1597,6 @@ export default function Sidebar() {
     },
   ];
 
-  const employeeRecordsMenu = [
-    { name: "Lockers Tracker", icon: FolderLock, path: "/employee-records/lockers", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-    {
-      name: "BIR 2316 Folder",
-      icon: FolderLock,
-      path: "/employee-records/bir-2316",
-      allowedUsers: [2, 3, 7],
-      useRawAdminAccess: true,
-    },
-    { name: "Statutory Backlogs", icon: FileClock, path: "/employee-records/statutory-backlogs", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-    { name: "BIR ORUS Reference Guide", icon: BookOpen, path: "/employee-records/bir-orus-guide", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-    { name: "HRIS Credentials (Format)", icon: FileText, path: "/employee-records/hris-credentials-format", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-    { name: "Blue Box Tracker", icon: Gift, path: "/employee-records/blue-box", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-    { name: "Front Desk Files", icon: FolderOpen, path: "/employee-records/front-desk-files", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-    { name: "Contract Progression Updates", icon: ClipboardCheck, path: "/employee-records/contracts/progression", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-    { name: "Contracts / NOSA Files", icon: FolderOpen, path: "/employee-records/contracts/files", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-    { name: "Offboarding Files", icon: FolderOpen, path: "/employee-records/offboarding/files", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-  ];
-
   const adminNavigationGroups = [
     {
       id: "workforce-planning",
@@ -1626,18 +1612,14 @@ export default function Sidebar() {
         recruitmentMenu.find((item) => item.path === "/recruitment/applicant-leads"),
         recruitmentMenu.find((item) => item.path === "/recruitment/talent-pool"),
         recruitmentMenu.find((item) => item.path === "/recruitment/candidate-pipeline"),
+        recruitmentMenu.find((item) => item.path === "/recruitment/hiring-trackers/mabini"),
+        recruitmentMenu.find((item) => item.path === "/recruitment/hiring-trackers/shared-services"),
         recruitmentMenu.find((item) => item.path === "/recruitment/offers"),
         recruitmentMenu.find((item) => item.path === "/recruitment/new-hire-orientation"),
         recruitmentMenu.find((item) => item.path === "/public/applicant-portal"),
         recruitmentMenu.find((item) => item.path === "/recruitment/id-creation-tracker"),
         recruitmentMenu.find((item) => item.path === "/recruitment/candidate-experience"),
       ].filter(Boolean),
-    },
-    {
-      id: "employee-records",
-      name: "Employee Records",
-      icon: FolderOpen,
-      items: employeeRecordsMenu,
     },
     {
       id: "onboarding",
@@ -1656,23 +1638,6 @@ export default function Sidebar() {
       items: [
         { name: "Offboarding Tracker GST", icon: ClipboardList, path: "/employee-records/offboarding/tracker", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
         { name: "Exit Interview Responses", icon: FileText, path: "/employee-records/offboarding/exit-interviews", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-      ],
-    },
-    {
-      id: "employee-engagement",
-      name: "Employee Engagement",
-      icon: HeartHandshake,
-      items: [
-        { name: "Employee Retention Program", icon: HeartHandshake, path: "/employee-engagement/retention-program", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-      ],
-    },
-    {
-      id: "employee-relations",
-      name: "Employee Relations",
-      icon: ShieldCheck,
-      items: [
-        { name: "ER Violation Tracker", icon: AlertTriangle, path: "/employee-relations/er-violations", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
-        { name: "Forced Leave Tracker", icon: ClipboardList, path: "/employee-relations/forced-leave", allowedUsers: [2, 3, 7], useRawAdminAccess: true },
       ],
     },
     {
@@ -1776,7 +1741,7 @@ export default function Sidebar() {
     getVisibleItems(items).map((item, index) => {
       const Icon = item.icon;
 
-      const isPathActive = pathname === item.path || pathname.startsWith(`${item.path}/`);
+      const isPathActive = isSidebarMenuItemActive(item, pathname);
       const isHrReports = pathname === "/insights/timekeeping" && new URLSearchParams(location.search).get("view") === "hr-reports";
       const isActive = item.path === "/insights/timekeeping"
         ? isPathActive && Boolean(item.reportView) === isHrReports

@@ -8,6 +8,8 @@ import OfflineStatusBanner from "@/components/ui/OfflineStatusBanner";
 import GlobalTableRowReveal from "@/components/ui/GlobalTableRowReveal";
 import SiBSAssistantLauncher from "@/components/assistant/SiBSAssistantLauncher";
 import { isPublicPath } from "@/config/publicRoutes";
+import { hidesWorkspaceSummaryCards } from "@/config/workspaceSummaryCards";
+import "@/components/layout/WorkspaceSummaryCards.css";
 import { PersistentHeaderProvider } from "@/services/context/PersistentHeaderContext";
 import { useHeader } from "@/services/context/HeaderContext";
 
@@ -80,6 +82,7 @@ function LazyAiAssistantSurface({ enabled, isOpen, onOpenChange }) {
 export default function AppShell({ children }) {
   const location = useLocation();
   const hideSidebar = isPublicPath(location.pathname);
+  const hideWorkspaceSummaryCards = hidesWorkspaceSummaryCards(location.pathname);
   // The Job Evaluation / Final Interview form is an authenticated, full-page
   // workspace. Do not mount the normal HRIS header/sidebar over this route.
   const isFinalInterviewForm =
@@ -150,7 +153,10 @@ export default function AppShell({ children }) {
           <div className="flex h-dvh min-h-0 bg-sibs-tertiary-10">
             <ConditionalSidebar />
 
-            <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            <main
+              className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+              data-hide-workspace-summary={hideWorkspaceSummaryCards ? "true" : undefined}
+            >
               {/*
                * Keep the authenticated Header mounted outside the route tree.
                * Page-level <Header /> instances render only a matching spacer,

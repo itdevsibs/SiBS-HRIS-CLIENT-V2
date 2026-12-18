@@ -99,7 +99,7 @@ function EmployeeLookupPicker({label,multiple=false,selected=[],onChange,disable
  return <div className="min-w-0 rounded-xl border border-sibs-border bg-white p-3 sm:p-4">
   <div className="flex flex-wrap items-center justify-between gap-2">
    <label className={LABEL}>{label}</label>
-   <span className="rounded-full border border-sibs-border bg-sibs-surface px-2 py-1 text-[10px] font-bold text-sibs-navy">{multiple?`${selected.length} selected`:(selected.length?'Employee selected':'No employee selected')}</span>
+   {(multiple||selected.length>0)&&<span className="rounded-full border border-sibs-border bg-sibs-surface px-2 py-1 text-[10px] font-bold text-sibs-navy">{multiple?`${selected.length} selected`:'Employee selected'}</span>}
   </div>
   <div className="mt-2 flex min-w-0 items-stretch gap-2">
    <div className="relative min-w-0 flex-1">
@@ -249,10 +249,10 @@ export default function EmployeeWorkplaceTrackerPage({kind}){
     setModalError('');
    }}
    help="Select the correct employee from the results. The identity fields cannot be edited manually."/>
-  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-   <div className="min-w-0"><div className={LABEL}>Employee SiBS ID</div><div className="mt-1 flex h-10 items-center rounded-xl border border-sibs-border bg-sibs-surface px-3 text-xs font-semibold text-sibs-navy">{form.sibsId||'Select an employee'}</div></div>
-   <div className="min-w-0"><div className={LABEL}>Employee Full Name</div><div className="mt-1 flex min-h-10 items-center rounded-xl border border-sibs-border bg-sibs-surface px-3 py-2 text-xs font-semibold text-sibs-navy">{form.employeeName||'Select an employee'}</div></div>
-  </div>
+  {form.sibsId&&<div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+   <div className="min-w-0"><div className={LABEL}>Employee SiBS ID</div><div className="mt-1 flex h-10 items-center rounded-xl border border-sibs-border bg-sibs-surface px-3 text-xs font-semibold text-sibs-navy">{form.sibsId}</div></div>
+   <div className="min-w-0"><div className={LABEL}>Employee Full Name</div><div className="mt-1 flex min-h-10 items-center rounded-xl border border-sibs-border bg-sibs-surface px-3 py-2 text-xs font-semibold text-sibs-navy">{form.employeeName}</div></div>
+  </div>}
  </Section>;
  // Keep activity form labels, dropdowns, dates, and text boxes on one control grid.
  // The previous shared text Field used mt-2/p-3, while the date/select controls
@@ -262,20 +262,34 @@ export default function EmployeeWorkplaceTrackerPage({kind}){
  const editFields=<div className="grid min-w-0 grid-cols-1 items-start gap-x-3 gap-y-4 sm:grid-cols-2">{fields[kind].map(([key,label,type,required,options])=>{
   const val=form[key]??'';
   if(kind==='retention'&&['organizer','targetParticipants','actualParticipants'].includes(key))return null;
-  if(type==='select')return <SelectDropdown key={key} label={label} labelClassName={LABEL} value={val} options={options} onChange={v=>set(key,v)} clearable={false}
-   {...(kind==='retention'?{buttonClassName:'h-10 rounded-xl'}:{})}/>;
-  if(type==='date')return <DatePicker key={key} label={label} labelClassName={LABEL} value={val} onChange={v=>set(key,v||'')} clearable={!required} required={Boolean(required)} showCalendarIcon
-   {...(kind==='retention'?{buttonClassName:'h-10 rounded-xl'}:{})}/>;
-  if(type==='textarea')return <div key={key} className="min-w-0 sm:col-span-2"><Field label={`${label}${required?' *':''}`} value={val} onChange={v=>set(key,v)} maxLength={key==='objectives'?2000:4000} rows={3} placeholder={`Enter ${label.toLowerCase()}`}/></div>;
+  if(type==='select')return <div key={key} className={`min-w-0 ${kind==='er'&&key==='status'?'sm:col-span-2':''}`}>
+   <SelectDropdown label={label} labelClassName={LABEL} value={val} options={options} onChange={v=>set(key,v)} clearable={false}
+    required={(kind==='er'||kind==='forced')&&Boolean(required)}
+    {...(kind==='retention'||kind==='er'||kind==='forced'?{buttonClassName:'h-10 rounded-xl'}:{})}/>
+  </div>;
+  if(type==='date')return <div key={key} className="min-w-0">
+   <DatePicker label={label} labelClassName={LABEL} value={val} onChange={v=>set(key,v||'')} clearable={!required} required={Boolean(required)} showCalendarIcon
+    {...(kind==='retention'||kind==='er'||kind==='forced'?{buttonClassName:'h-10 rounded-xl'}:{})}/>
+  </div>;
+  if(type==='textarea')return <div key={key} className="min-w-0 sm:col-span-2">
+   {(kind==='er'||kind==='forced')?<div className="min-w-0">
+    <label htmlFor={`workplace-${key}`} className={activityLabelClass}>{label}{required&&<span className="text-sibs-orange"> *</span>}</label>
+    <textarea id={`workplace-${key}`} rows={3} value={val} maxLength={4000} placeholder={`Enter ${label.toLowerCase()}`}
+     onChange={e=>set(key,e.target.value)}
+     className="block min-h-24 w-full min-w-0 resize-y rounded-xl border border-sibs-border bg-sibs-surface px-3 py-2.5 text-xs font-semibold text-sibs-navy outline-none placeholder:font-normal placeholder:text-sibs-muted focus:border-sibs-orange"/>
+   </div>:<Field label={`${label}${required?' *':''}`} value={val} onChange={v=>set(key,v)} maxLength={key==='objectives'?2000:4000} rows={3} placeholder={`Enter ${label.toLowerCase()}`}/>}
+  </div>;
   if(type==='number')return <div key={key} className="min-w-0"><label htmlFor={`workplace-${key}`} className={activityLabelClass}>{label}</label>
    <input id={`workplace-${key}`} value={val} type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6}
     onChange={e=>set(key,e.target.value.replace(/\D/g,'').slice(0,6))}
     className={activityControlClass} placeholder="Optional"/></div>;
-  if(kind==='retention')return <div key={key} className="min-w-0"><label htmlFor={`workplace-${key}`} className={activityLabelClass}>
+  if(kind==='retention'||kind==='er'||kind==='forced')return <div key={key} className={`min-w-0 ${kind==='forced'&&key==='caseReference'?'sm:col-span-2':''}`}>
+   <label htmlFor={`workplace-${key}`} className={activityLabelClass}>
     {label}{required&&<span className="text-sibs-orange"> *</span>}</label>
    <input id={`workplace-${key}`} value={val} type="text" required={Boolean(required)}
     onChange={e=>set(key,e.target.value)} maxLength={key==='title'?180:key==='location'?160:200}
-    className={activityControlClass}/></div>;
+    className={activityControlClass}/>
+  </div>;
   return <Field key={key} label={`${label}${required?' *':''}`} value={val} onChange={v=>set(key,v)} maxLength={key==='title'?180:key==='location'?160:key==='contactInformation'?500:200}/>;
  })}</div>;
  const summaryName=isEmployeeKind(kind)?form.employeeName:form.title;
@@ -336,7 +350,7 @@ export default function EmployeeWorkplaceTrackerPage({kind}){
     <div className="flex min-w-0 items-center gap-3">{isEmployeeKind(kind)?<ContractEmployeeAvatar employee={dialog.row} allowRowClick/>:<settings.icon className="h-8 w-8 text-sibs-navy"/>}
      <div className="min-w-0"><h3 className="font-heading text-base font-bold text-sibs-navy">{summaryName}</h3><p className="text-xs text-sibs-muted">{isEmployeeKind(kind)?`SiBS ID: ${form.sibsId} · ${form.departmentName||'—'} / ${form.accountName||'—'}`:dateLabel(form.eventDate)}</p></div></div>
     <Badge value={dialog.row.status}/></div>:null}
-   <Section title={editing?`Update ${settings.singular}`:`${settings.singular} Information`} description={kind==='retention'?'Activity planning and completion details':'HR-reviewed case information and management follow-ups'}>
+   <Section title={editing&&dialog?.mode==='details'?`Update ${settings.singular}`:`${settings.singular} Information`} description={kind==='retention'?'Activity planning and completion details':'HR-reviewed case information and management follow-ups'}>
     {editing?editFields:<div className="grid gap-4 sm:grid-cols-3">{fields[kind].filter(([key])=>kind!=='retention'||!['organizer','targetParticipants','actualParticipants'].includes(key)).map(([key,label])=><Detail key={key} label={label}>{fieldString(kind,key,form[key])}</Detail>)}</div>}
    </Section>
    {kind==='retention'&&<Section title="Organizer & Participants" description="Search verified employees, select the organizer, and record who was invited and who actually participated.">

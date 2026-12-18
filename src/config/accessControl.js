@@ -387,6 +387,10 @@ export function canAccessPath(user, pathname) {
     return isEmployeeAllowedPath(pathname);
   }
 
+  if (pathMatches(pathname, "/recruitment/hiring-trackers")) {
+    return [1, 2, 3, 6, 7].includes(rawAccess);
+  }
+
   if (pathMatches(pathname, "/hr-master-folder")) {
     return [1, 2, 3, 6, 7].includes(rawAccess);
   }
