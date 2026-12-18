@@ -57,6 +57,7 @@ const WorkforceHiringOverviewPage = lazyWithRetry(() => import("./pages/recruitm
 const TalentPoolPage = lazyWithRetry(() => import("./pages/recruitment/talent-pool/TalentPoolPage"));
 const TalentPoolApplyPage = lazyWithRetry(() => import("./pages/recruitment/talent-pool/PublicTalentPoolApplicationPage"));
 const CandidatePipelinePage = lazyWithRetry(() => import("./pages/recruitment/CandidatePipelinePage"));
+const TaHiringTrackersPage = lazyWithRetry(() => import("./pages/recruitment/TaHiringTrackersPage"));
 const PublicInterviewDateSelectionPage = lazyWithRetry(() => import("./pages/recruitment/candidate-pipeline/PublicInterviewDateSelectionPage"));
 const OffersPage = lazyWithRetry(() => import("./pages/recruitment/OffersPage"));
 const EmploymentOfferDocumentPage = lazyWithRetry(() => import("./pages/recruitment/EmploymentOfferDocumentPage"));
@@ -97,6 +98,7 @@ const InsightsPage = lazyWithRetry(() => import("./pages/insights/InsightsPage")
 // Administration
 const DepartmentsPage = lazyWithRetry(() => import("./pages/administration/DepartmentsPage"));
 const HrMasterFolderPage = lazyWithRetry(() => import("./pages/administration/HrMasterFolderPage"));
+const EmployeeCoeRequestTrackerPage = lazyWithRetry(() => import("./pages/employee/EmployeeCoeRequestTrackerPage"));
 const LockersTrackerPage = lazyWithRetry(() => import("./pages/employee/LockersTrackerPage"));
 const Bir2316FolderPage = lazyWithRetry(() => import("./pages/employee/Bir2316FolderPage"));
 const StatutoryBacklogsPage = lazyWithRetry(() => import("./pages/employee/StatutoryBacklogsPage"));
@@ -578,6 +580,8 @@ function MainApplicationRoutes() {
         }
       />
 
+      <Route path="/recruitment/hiring-trackers/:view?" element={<PrivateRoute><TaHiringTrackersPage /></PrivateRoute>} />
+
       <Route
         path="/recruitment/public-assessment"
         element={<PublicAssessmentPortalRedirect />}
@@ -742,6 +746,9 @@ function MainApplicationRoutes() {
 
       {/* ADMINISTRATION */}
       <Route path="/hr-master-folder" element={<PrivateRoute><HrMasterFolderPage /></PrivateRoute>} />
+      <Route path="/employee-relations/er-templates" element={<PrivateRoute><HrMasterFolderPage catalog="er-templates" /></PrivateRoute>} />
+      <Route path="/employee-records/coe-formats" element={<PrivateRoute><HrMasterFolderPage catalog="coe-formats" /></PrivateRoute>} />
+      <Route path="/employee-records/coe-requests" element={<PrivateRoute><EmployeeCoeRequestTrackerPage /></PrivateRoute>} />
       <Route path="/employee-records/lockers" element={<PrivateRoute><LockersTrackerPage /></PrivateRoute>} />
       <Route path="/employee-records/bir-2316" element={<PrivateRoute><Bir2316FolderPage /></PrivateRoute>} />
       <Route path="/employee-records/statutory-backlogs" element={<PrivateRoute><StatutoryBacklogsPage /></PrivateRoute>} />

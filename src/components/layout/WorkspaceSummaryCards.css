@@ -1,0 +1,14 @@
+/*
+ * Hide only the top-level summary strips on the selected HR workspace routes.
+ * The same sibs-metric-card class is used by loaded cards and skeleton cards,
+ * so neither state leaves an empty grid or a loading flash.
+ *
+ * The direct-child selector limits this rule to page summary grids. Nested
+ * details tables, modal metrics, cards containing forms and other workspaces
+ * remain unchanged. Onboarding has two summary-only wrappers of its own.
+ */
+[data-hide-workspace-summary="true"] .sibs-dashboard-main-wide > div > section:has(> .sibs-metric-card),
+[data-hide-workspace-summary="true"] .sibs-dashboard-main-wide > div > #section-overview:has(> section > .sibs-metric-card),
+[data-hide-workspace-summary="true"] .sibs-dashboard-main-wide > div > #section-benchmarks:has(> div > section > .sibs-metric-card) {
+  display: none !important;
+}

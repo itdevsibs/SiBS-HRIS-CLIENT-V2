@@ -57,6 +57,8 @@ import UserDropdown from "./dropdown/UserDropdown";
 import NotificationDropdown from "./dropdown/NotificationDropdown";
 import HeaderCalendarModal from "./HeaderCalendarModal";
 import AuditNotificationBell from "./AuditNotificationBell";
+import RecruitmentSettingsTabs from "../recruitment/settings/RecruitmentSettingsTabs";
+import { canViewHrSettingsGroups, getHrSettingsGroup } from "../../config/hrSettingsNavigation";
 
 const manilaDateFormatter = createSystemDateTimeFormatter("en-PH", {
   timeZone: "Asia/Manila",
@@ -1947,6 +1949,18 @@ function HeaderContent() {
 
 export default function Header({ persistent = false }) {
   const persistentHeaderActive = usePersistentHeader();
+  const { pathname } = useLocation();
+  const { user } = useUser() || {};
+  const showHrSettingsTabs =
+    !persistent && canViewHrSettingsGroups(user) && Boolean(getHrSettingsGroup(pathname));
+
+  const hrSettingsTabs = showHrSettingsTabs ? (
+    <div className="bg-sibs-tertiary-10 px-4 pt-4 sm:px-6 lg:px-7">
+      <div className="mx-auto w-full max-w-[1700px]">
+        <RecruitmentSettingsTabs activeTab={null} />
+      </div>
+    </div>
+  ) : null;
 
   /*
    * Authenticated pages historically render <Header /> themselves.
@@ -1957,13 +1971,21 @@ export default function Header({ persistent = false }) {
    */
   if (persistentHeaderActive && !persistent) {
     return (
-      <div
-        className="h-[98px] shrink-0 sm:h-[74px] 2xl:h-[86px]"
-        aria-hidden="true"
-        data-sibs-header-spacer="true"
-      />
+      <>
+        <div
+          className="h-[98px] shrink-0 sm:h-[74px] 2xl:h-[86px]"
+          aria-hidden="true"
+          data-sibs-header-spacer="true"
+        />
+        {hrSettingsTabs}
+      </>
     );
   }
 
-  return <HeaderContent />;
+  return (
+    <>
+      <HeaderContent />
+      {hrSettingsTabs}
+    </>
+  );
 }

@@ -1,6 +1,7 @@
 import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import {useCallback,useEffect,useRef,useState} from "react";
 import AccountAbsencesModal from "./AccountAbsencesModal";
+import CdCollectReportSection from "./CdCollectReportSection.jsx";
 import {createReportRecovery,isRecoverableReportSnapshot,restoredAccount,sameReportCoverage} from "./hrReportSnapshotRecovery";
 import {useNavigate} from "react-router-dom";
 import {Users,Clock,BarChart3,RefreshCw,Download,BrainCircuit,CalendarDays} from "lucide-react";
@@ -61,13 +62,13 @@ function Checklist({period,delay=0}){
 export default function HrReportsPage(){
  const navigate=useNavigate(),{user}=useUser();
  const [today,setToday]=useState(initialToday),[period,setPeriod]=useState("daily"),[date,setDate]=useState(initialToday),[half,setHalf]=useState("first");
- const [accountId,setAccountId]=useState(""),[departmentId,setDepartmentId]=useState(""),[options,setOptions]=useState(null);
+ const [accountIds,setAccountIds]=useState([]),[departmentId,setDepartmentId]=useState(""),[options,setOptions]=useState(null);
  const [result,setResult]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[exporting,setExporting]=useState(""),[ai,setAi]=useState(""),[aiBusy,setAiBusy]=useState(false),[aiError,setAiError]=useState("");
  const [selectedAccount,setSelectedAccount]=useState(null),[verifiedAccounts,setVerifiedAccounts]=useState({});
  const active=useRef(null),aux=useRef(null),aiRequest=useRef(null),version=useRef(0);
  const currentReport=useRef(null),recovery=useRef(null),statusRecoveryAttempt=useRef(false),aiRecoveryAttempt=useRef(false);
  if(!recovery.current)recovery.current=createReportRecovery();
- const key=JSON.stringify([period,date,half,accountId,departmentId]);
+ const key=JSON.stringify([period,date,half,accountIds,departmentId]);
  const visible=result?.key===key?result:null, r=visible?.data;
  const allowedTabs = getAllowedInsightsTabs(user);
  useEffect(()=>{
@@ -128,16 +129,20 @@ export default function HrReportsPage(){
   const next=value||"";
   if(next===departmentId)return;
   edit(setDepartmentId,next);
-  if(accountId&&!accountsForDepartment(options,next).some(a=>a.value===accountId))setAccountId("");
+  const allowed=new Set(accountsForDepartment(options,next).map(a=>String(a.value)));
+  setAccountIds(previous=>previous.filter(id=>allowed.has(id)));
  }
- function changeAccount(value){
-  const next=value||"";
-  if(next&&!accountOptions.some(a=>a.value===next))return;
-  if(next!==accountId)edit(setAccountId,next);
+ function changeAccounts(values){
+  if(!Array.isArray(values))return;
+  const allowed=new Set(accountOptions.map(a=>String(a.value)));
+  const next=[...new Set(values.map(String))].filter(id=>allowed.has(id)).sort();
+  if(next.length!==values.length)return; // Never silently accept invalid selections.
+  if(JSON.stringify(next)!==JSON.stringify(accountIds))edit(setAccountIds,next);
  }
  async function generate(){
   if(busy||!options||!date)return;
-  if(accountId&&!accountOptions.some(a=>a.value===accountId)){setError("Choose an account in the selected department.");return;}
+  const allowed=new Set(accountOptions.map(a=>String(a.value)));
+  if(accountIds.some(id=>!allowed.has(id))){setError("Choose accounts within the selected department.");return;}
   if(period==="cutoff"&&Number(date.slice(0,4))<MIN_PAYROLL_YEAR){setError("Choose a payroll cutoff in 2010 or later.");return;}
   if(date>today){setError("Choose a current or historical date.");return;}
   if(period==="weekly"&&monday(date)!==date){setError("Choose a Monday for the weekly report.");return;}
@@ -146,13 +151,20 @@ export default function HrReportsPage(){
   const run=version.current;
   setSelectedAccount(null);setVerifiedAccounts({});setBusy(true);setError("");clearInterpretation();setExporting("");setResult(null);
   try{
-   const {data}=await api.get(endpoint,{params:{period,date,half,accountId,departmentId},signal:controller.signal,timeout:160000});
+   const requestedAccounts=[...accountIds].sort();
+   const query={period,date,half,accountIds:requestedAccounts.join(","),departmentId};
+   const {data}=await api.get(endpoint,{params:query,signal:controller.signal,timeout:160000});
    if(data?.success!==true||!data.reportId||!data.data)throw Error("Invalid response");
+   // An outdated backend must not return an unfiltered report for selected accounts.
+   if(requestedAccounts.length&&(
+     !Array.isArray(data.data.scope?.accountIds)||
+     JSON.stringify([...data.data.scope.accountIds].map(String).sort())!==JSON.stringify(requestedAccounts)
+   ))throw Error("The report server did not confirm the selected accounts. Deploy the matching server update.");
    if(!controller.signal.aborted&&run===version.current){
-    const next={key,reportId:data.reportId,data:data.data,query:{period,date,half,accountId,departmentId}};
+    const next={key,reportId:data.reportId,data:data.data,query};
     currentReport.current=next;setResult(next);
    }
-  }catch(e){if(!controller.signal.aborted&&run===version.current)setError(e?.response?.data?.message||"Report generation failed. Please retry.");}
+  }catch(e){if(!controller.signal.aborted&&run===version.current)setError(e?.response?.data?.message||e?.message||"Report generation failed. Please retry.");}
   finally{if(!controller.signal.aborted&&run===version.current)setBusy(false);}
  }
  const pendingWorkforce=r?.workforce?.status==="loading";
@@ -165,7 +177,7 @@ export default function HrReportsPage(){
     if(data?.success!==true||!data.data?.workforce)throw Error("Invalid status");
     if(controller.signal.aborted||run!==version.current||currentReport.current?.reportId!==id)return;
     failures=0;
-    currentReport.current={...currentReport.current,data:{...currentReport.current.data,workforce:data.data.workforce}};
+    currentReport.current={...currentReport.current,data:{...currentReport.current.data,workforce:data.data.workforce,collect:data.data.collect??currentReport.current.data.collect}};
     setResult(currentReport.current);
     if(data.data.workforce?.status==="loading")timer=setTimeout(poll,3000);
    }catch(e){
@@ -215,6 +227,12 @@ export default function HrReportsPage(){
   if(!reportId||run!==version.current||currentReport.current?.reportId!==reportId||aiRequest.current)return;
   const controller=new AbortController();aiRequest.current=controller;
   setAiBusy(true);setAi("");setAiError("");
+  // Bound the visible loading state even if a network interceptor stalls.
+  const deadline=setTimeout(()=>{
+   if(aiRequest.current!==controller||run!==version.current)return;
+   controller.abort();aiRequest.current=null;
+   setAiBusy(false);setAiError("SiBS AI did not respond within the report time limit. Retry the description.");
+  },75000);
   try{
    const requestInterpretation=id=>api.post(`${endpoint}/${encodeURIComponent(id)}/interpretation`,{},{signal:controller.signal,timeout:70000});
    let response;
@@ -243,11 +261,14 @@ export default function HrReportsPage(){
     setAiError(Object.hasOwn(messages,code)?messages[code]:status===404?"The report snapshot is still unavailable after automatic recovery. Retry the description or generate the report again.":status===429?"SiBS AI is already analyzing this report. Retry the description shortly.":"SiBS AI could not generate the description. Retry when the AI service is available.");
    }
   }finally{
+   clearTimeout(deadline);
    if(aiRequest.current===controller){aiRequest.current=null;if(!controller.signal.aborted&&run===version.current)setAiBusy(false);}
   }
  }
  const locked=busy||Boolean(exporting)||!options;
  const attendance=r?.attendance,workforce=r?.workforce,leaves=r?.leaves;
+ const openReportingDay=r?.window?.through===r?.window?.today;
+ const workforceNotStarted=workforce?.status==="not_started";
  return <InsightsShell
   title="HR Reports and Automation"
   description="Daily, weekly, payroll-cutoff and monthly HR/WFM reporting"
@@ -268,7 +289,7 @@ export default function HrReportsPage(){
         onChange={v=>{if(v&&v>=MIN_DATE&&v<=today&&(period!=="weekly"||monday(v)===v))edit(setDate,v);}} disabled={locked} clearable={false} showToday={period!=="weekly"} showCalendarIcon/>}
       {period==="cutoff"&&<SelectDropdown label="Payroll cutoff" value={half} onChange={v=>{if(cutoffOptions(date,today).some(h=>h.value===v))edit(setHalf,v);}} options={cutoffOptions(date,today)} disabled={locked} clearable={false}/>}
       <SelectDropdown label="Department" searchable clearable={false} value={departmentId} onChange={changeDepartment} disabled={locked||!options} options={[{value:"",label:"All departments"},...(options?.departments||[])]}/>
-      <SelectDropdown label="Account" searchable clearable={false} value={accountId} onChange={changeAccount} disabled={locked||!options} options={[{value:"",label:"All accounts"},...accountOptions]}/>
+      <SelectDropdown label="Accounts" searchable multiple clearable={false} placeholder="All accounts" searchPlaceholder="Search accounts..." value={accountIds} onChange={changeAccounts} disabled={locked||!options} options={[{value:"All",label:"All accounts"},...accountOptions]}/>
       <button type="button" className="sibs-btn-primary inline-flex items-center justify-center gap-2" disabled={locked||!options} onClick={generate}><CalendarDays size={15}/> {busy?"Generating...":"Generate report"}</button>
      </div>
      <p className="hr-report-note">Philippine time · Payroll cutoffs: 1st–15th and 16th–end of month.</p>
@@ -280,7 +301,7 @@ export default function HrReportsPage(){
      </section>:!r?<section className={`${panel} hr-report-empty`} style={{ animationDelay: "160ms", animationFillMode: "both" }}><BarChart3 size={24}/><strong>Generate a report</strong><span>Select a reporting period and organization to view the verified figures.</span></section>:<>
       <section className={`${panel} hr-report-result-heading`} style={{ animationDelay: "160ms", animationFillMode: "both" }}>
        <div><h2>{periods.find(p=>p.value===period)?.label} · {dateLabel(r.window.from)} – {dateLabel(r.window.to)}</h2>
-       <p className="hr-report-note">{r.scope.account} · {r.scope.department} · Draft for review · Attendance through {dateLabel(r.window.through)} · Workforce through {dateLabel(r.window.completedThrough)}</p></div>
+       <p className="hr-report-note">{r.scope.account} · {r.scope.department} · Draft for review · Attendance through {dateLabel(r.window.through)} · {r.window.completedThrough ? `Workforce through ${dateLabel(r.window.completedThrough)}` : "Workforce: awaiting day completion"}</p></div>
        <div className="hr-report-actions">
         <button type="button" className="sibs-btn-secondary" disabled={locked||pendingWorkforce} onClick={()=>download("xlsx")}><Download size={14}/> {exporting==="xlsx"?"Exporting...":"Excel"}</button>
         <button type="button" className="sibs-btn-secondary" disabled={locked||pendingWorkforce} onClick={()=>download("pdf")}><Download size={14}/> {exporting==="pdf"?"Exporting...":"PDF"}</button>
@@ -289,10 +310,11 @@ export default function HrReportsPage(){
       </section>
       <div className="hr-report-metrics"><MetricGrid columns="grid-cols-1 lg:grid-cols-2">
        <Tile delay={180} icon={Users} tone="navy" label="Current active roster" value={fmt(r.headcount)} note="BOD / test IDs excluded"/>
-       <Tile delay={220} icon={Clock} tone="green" label="Employees with recorded time-in" value={fmt(attendance.summary.loggedIn)} note={statusLabel(attendance.status)}/>
+       <Tile delay={220} icon={Clock} tone="green" label="Employees with recorded time-in" value={fmt(attendance.summary.loggedIn)} note={openReportingDay&&attendance.status==="verified"?"Recorded so far · reporting day in progress":statusLabel(attendance.status)}/>
        <Tile delay={260} icon={CalendarDays} tone="indigo" label="Approved leave records" value={fmt(leaves.approved)} note={statusLabel(leaves.status)}/>
-       <Tile delay={300} icon={BarChart3} tone="amber" label="Workforce absenteeism" value={pendingWorkforce?"Verifying…":workforce.total?.rate==null?"Unavailable":`${fmt(workforce.total.rate)}%`} note={statusLabel(workforce.status)}/>
+       <Tile delay={300} icon={BarChart3} tone="amber" label="Workforce absenteeism" value={pendingWorkforce?"Verifying…":workforceNotStarted?"Pending":workforce.total?.rate==null?"Unavailable":`${fmt(workforce.total.rate)}%`} note={workforceNotStarted?"Calculated after day completion and evidence verification":statusLabel(workforce.status)}/>
       </MetricGrid></div>
+      {r.collect && <CdCollectReportSection collect={r.collect} period={period}/>}
       <div className="hr-report-grid">
        <Chart delay={240} title="Recorded time-in trend" xLabel="Reporting date" note="Distinct employee IDs per tracker date, current roster scope. Counts across dates are not unique people." rows={attendance.trend.map(t=>({label:dateLabel(t.date),value:t.loggedIn,note:t.verified?undefined:"Source unavailable"}))}/>
        <Chart delay={300} title="Absenteeism by account" xLabel="Account" note={workforce.basis==="hris"?"HRIS verified scheduled duty days and absences; select an account to view the same evidence.":"Kronos source rates; select an account for HRIS-verified absences."} rate onSelect={openAccount} rows={workforce.accounts.map(a=>({accountId:a.accountId,label:a.label,value:a.rate,absent:a.absent,complete:a.complete,basis:workforce.basis,clickable:workforce.basis==="hris",pending:pendingWorkforce&&!a.complete,note:workforce.basis==="hris"?`${fmt(a.absent)} absent / ${fmt(a.scheduled)} scheduled${a.complete?"":" (verification incomplete)"}`:`${verifiedAccounts[a.accountId]?.status==="complete"?`HRIS verified: ${fmt(verifiedAccounts[a.accountId].verifiedDays)} absent days · `:verifiedAccounts[a.accountId]?.status==="partial"&&verifiedAccounts[a.accountId]?.verifiedDays>0?`HRIS verified so far: ${fmt(verifiedAccounts[a.accountId].verifiedDays)} absent days · `:""}Kronos: ${fmt(a.absent)} absent / ${fmt(a.scheduled)} scheduled${a.complete?"":" (partial)"}`}))}/>
@@ -308,8 +330,8 @@ export default function HrReportsPage(){
         <dt>Conflicting / invalid trackers excluded</dt><dd>{fmt(attendance.conflicts+attendance.invalid)}</dd>
        </dl><p className="hr-report-note">Excel includes source tracker IDs, employee details, login/logout, recorded breaks and hours for authorized review. The PDF contains aggregate figures.</p></div></section>
        <Checklist delay={480} period={period}/>
-       <section className={`${panel} hr-report-chart-panel`} style={{ animationDelay: "540ms", animationFillMode: "both" }}><ReportHeader className="hr-report-panel-header" title="SiBS AI interpretation" note="Automatically generated by SiBS AI from approved aggregate report data. Review the interpretation against the verified graphs."/>
-        <div className="hr-report-card-body px-5 pb-4" tabIndex={0} aria-label="SiBS AI interpretation details">{pendingWorkforce?<SiBSDataLoader variant="compact" title="Verifying workforce data…" description="SiBS AI will analyze the report after verification."/>:aiBusy?<SiBSDataLoader variant="compact" title="SiBS AI is analyzing the report…" description="Preparing your report description."/>:ai?<p className="hr-report-ai whitespace-pre-line" aria-live="polite">{ai}</p>:<div className="flex min-h-[120px] flex-col items-center justify-center gap-2 text-center" role="status">
+       <section className={`${panel} hr-report-chart-panel flex flex-col`} style={{ animationDelay: "540ms", animationFillMode: "both" }}><ReportHeader className="hr-report-panel-header" title="SiBS AI interpretation" note="Automatically generated by SiBS AI from approved aggregate report data. Review the interpretation against the verified graphs."/>
+        <div className={`hr-report-card-body px-5 pb-4 ${pendingWorkforce || aiBusy ? "flex flex-1 flex-col items-center justify-center !py-4" : ""}`} tabIndex={0} aria-label="SiBS AI interpretation details">{pendingWorkforce?<SiBSDataLoader variant="compact" title="Verifying workforce data…" description="SiBS AI will analyze the report after verification."/>:aiBusy?<SiBSDataLoader variant="compact" title="SiBS AI is analyzing the report…" description="Preparing your report description."/>:ai?<p className="hr-report-ai whitespace-pre-line" aria-live="polite">{ai}</p>:<div className="flex min-h-[120px] flex-col items-center justify-center gap-2 text-center" role="status">
          <p className="hr-report-note">{aiError||"AI description unavailable."}</p>
          <button type="button" className="sibs-btn-secondary" disabled={locked||pendingWorkforce} onClick={()=>interpret(visible.reportId)}><BrainCircuit size={14}/> Retry description</button>
         </div>}</div>

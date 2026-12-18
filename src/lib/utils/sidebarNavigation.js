@@ -11,13 +11,17 @@ export function getVisibleSidebarGroups(groups, adminAccess) {
     .filter((group) => group.items.length > 0);
 }
 
+export function isSidebarMenuItemActive(item, pathname) {
+  return [item.path, ...(item.activePaths || [])].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  );
+}
+
 export function isSidebarGroupActive(group, pathname) {
   if (group.id === "settings" && (pathname === "/settings" || pathname.startsWith("/settings/"))) {
     return true;
   }
-  return group.items.some(
-    (item) => pathname === item.path || pathname.startsWith(`${item.path}/`),
-  );
+  return group.items.some((item) => isSidebarMenuItemActive(item, pathname));
 }
 
 export function hasSidebarGroupAttention(group, notifications = {}) {

@@ -163,10 +163,10 @@ export default function RecruitmentSettingsPage({ subpanel: propSubpanel }) {
         className="sibs-dashboard-main-wide"
       >
         <div className="mx-auto flex min-h-full w-full max-w-[1700px] flex-col gap-4 sm:gap-5">
-          {/* Use the standard page header for Approval Rules, matching Insights. */}
+          {/* Match the shared page header on these settings pages. */}
           {isOverview ? (
             <RecruitmentSettingsHero />
-          ) : activeTab === "Approval Rules" ? (
+          ) : ["Approval Rules", "Holiday Calendar"].includes(activeTab) ? (
             <PageHeaderHero
               kicker="Settings / Recruitment"
               title={activeMeta?.title || activeTab}
