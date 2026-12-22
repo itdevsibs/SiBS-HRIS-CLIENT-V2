@@ -10,7 +10,7 @@ import { pathMatches } from "../../../config/accessControl";
 import {
   HR_SETTINGS_GROUPS, canViewHrSettingsGroups, getHrSettingsGroup,
 } from "../../../config/hrSettingsNavigation";
-import { RECRUITMENT_TABS } from "./recruitmentSettingsConstants";
+import { RECRUITMENT_TABS, canViewRecruitmentQuestionBank } from "./recruitmentSettingsConstants";
 
 const GROUP_ICONS = {
   "employee-records": FolderOpen,
@@ -122,6 +122,7 @@ function RecruitmentSettingsTabs({ activeTab = "Overview", onTabChange }) {
   const [openGroup, setOpenGroup] = useState(null);
   const selectedGroup = getHrSettingsGroup(pathname);
   const showHrGroups = canViewHrSettingsGroups(user);
+  const showQuestionBank = canViewRecruitmentQuestionBank(user);
 
   const closeGroup = useCallback(() => setOpenGroup(null), []);
 
@@ -183,7 +184,7 @@ function RecruitmentSettingsTabs({ activeTab = "Overview", onTabChange }) {
       window.removeEventListener("resize", updateScrollState);
       viewport.removeEventListener("wheel", handleWheel);
     };
-  }, [closeGroup, updateScrollState, showHrGroups]);
+  }, [closeGroup, updateScrollState, showHrGroups, showQuestionBank]);
 
   // The controls change the available space; measure again after their
   // visibility changes, even in browsers without ResizeObserver.
@@ -209,7 +210,7 @@ function RecruitmentSettingsTabs({ activeTab = "Overview", onTabChange }) {
     if (activeNode?.scrollIntoView) {
       activeNode.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-  }, [pathname, activeTab, closeGroup, showHrGroups]);
+  }, [pathname, activeTab, closeGroup, showHrGroups, showQuestionBank]);
 
   return (
     <nav
@@ -237,7 +238,7 @@ function RecruitmentSettingsTabs({ activeTab = "Overview", onTabChange }) {
         className="sibs-no-scrollbar min-w-0 flex-1 overflow-x-auto overflow-y-hidden"
       >
         <div ref={stripRef} className="flex w-max min-w-full items-end bg-sibs-surface px-3 pt-2.5 sm:px-4">
-          {RECRUITMENT_TABS.map((tab) => {
+          {RECRUITMENT_TABS.filter(tab => tab.key !== "Question Bank" || showQuestionBank).map((tab) => {
             const isActive = !selectedGroup && (
               activeTab === tab.key ||
               (tab.key === "Application Screening Questionnaires" && activeTab === "Application Questions Form")

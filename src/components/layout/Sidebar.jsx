@@ -48,6 +48,7 @@ import {
 import { useUser } from "../../services/context/UserContext";
 import { useChat } from "../../services/context/ChatContext";
 import { useHeader } from "../../services/context/HeaderContext";
+import { collectGlobalSearchNavigation, globalSearchScope, publishGlobalSearchNavigation } from "../../lib/utils/search/globalSearchNavigationClient";
 import { useSidebarNotifications } from "../../services/context/SidebarNotificationContext";
 import { getApprovalRequestsByModule } from "../../lib/axios/getApprovalRequest";
 import { getJobDescriptions } from "../../lib/axios/getJobDescription";
@@ -1714,6 +1715,17 @@ export default function Sidebar() {
     adminNavigationGroups,
     getAdminAccess(user),
   );
+
+  // Publish the same authorized items used by renderMenu. The Header does
+  // not maintain a separate, stale list or bypass assigned approver/helpdesk access.
+  const searchScope = loading || isSwitchingRole ? "" : globalSearchScope(user);
+  const searchNavigationJson = JSON.stringify(searchScope
+    ? collectGlobalSearchNavigation(coreMenu, isAdminSide ? visibleAdminGroups : [], getVisibleItems, isAdminSide ? "Core HR" : "Employee Access")
+    : []);
+  useEffect(() => {
+    publishGlobalSearchNavigation(searchScope, searchNavigationJson);
+    return undefined;
+  }, [searchScope, searchNavigationJson]);
 
   // Exactly one workspace may be expanded. Keep the active workspace open
   // unless the user explicitly opens another workspace to navigate there.

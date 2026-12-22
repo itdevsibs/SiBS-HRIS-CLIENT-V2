@@ -43,7 +43,12 @@ export async function getManilaClock() {
   // Clock responses must never be reused from a browser/CDN cache. A stale
   // serverEpochMs would silently shift every displayed header clock tick.
   const response = await api.get("/api/audit-notifications/clock", {
-    params: { _: Date.now() },
+    // Use a monotonic, per-page cache buster; the authoritative time is
+    // supplied only by the endpoint, not the browser clock.
+    params: { _: `${performance.timeOrigin}-${performance.now()}` },
+    skipHrisCache: true,
+    skipInFlightDeduplication: true,
+    timeout: 30000,
   });
 
   return response?.data || {

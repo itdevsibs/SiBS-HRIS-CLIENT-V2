@@ -589,7 +589,7 @@ export default function EmployeeDataPage() {
           : getActiveProfileLabel(activeTab);
   const activeSectionSupportsSave =
     activePrimary === "position" ||
-    activePrimary === "personal" ||
+    (activePrimary === "personal" && activeSubTab !== "blue-box") ||
     Boolean(getStructuredProfileSection(activePrimary));
   const canEditActiveSection =
     activePrimary === "position" ? canManagePosition : canEditDetails;

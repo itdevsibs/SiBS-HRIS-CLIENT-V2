@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ClipboardCheck, Menu, X, Clock, CalendarDays, ChevronLeft, BookOpen, Users } from 'lucide-react';
-import { createSystemDateTimeFormatter } from '../../lib/axios/dateFormatter';
+import { useHrisClockSnapshot } from '../../hooks/useHrisManilaClock';
 import PageFallback from '../../components/ui/PageFallback';
 import SibsAssessmentBrand from './SibsAssessmentBrand';
 import AssessmentAdminUserProfile from './AssessmentAdminUserProfile';
@@ -10,16 +10,6 @@ import { PORTAL_SESSION_KEY, readPortalSession } from '../../lib/assessment-admi
 import './AssessmentAdminShell.css';
 
 const ROOT = '/assessment-admin';
-// Use the same locale, time zone and typography as the authenticated HRIS header.
-const dateFormatter = createSystemDateTimeFormatter('en-PH', {
-  timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
-});
-const mobileDateFormatter = createSystemDateTimeFormatter('en-PH', {
-  timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric',
-});
-const timeFormatter = createSystemDateTimeFormatter('en-PH', {
-  timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
-});
 const NAV = [
   { title: 'Public Assessment', path: `${ROOT}/public-assessment`, icon: ClipboardCheck },
   { title: 'Question Bank', path: `${ROOT}/question-bank`, icon: BookOpen },
@@ -35,7 +25,7 @@ export default function AssessmentAdminShell({ children, user = null, logout, ch
   }, [location.pathname]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [now, setNow] = useState(() => new Date());
+  const clock = useHrisClockSnapshot();
   const [cachedHeader, setCachedHeader] = useState(() => checking ? readPortalHeader() : null);
   useEffect(() => {
     if (!checking) { setCachedHeader(null); return; }
@@ -49,14 +39,10 @@ export default function AssessmentAdminShell({ children, user = null, logout, ch
   }, [checking]);
   const headerUser = checking ? cachedHeader : user;
   const headerSessionId = readPortalSession()?.sessionId || "";
-  const dateDisplay = dateFormatter.format(now);
-  const mobileDateDisplay = mobileDateFormatter.format(now);
-  const timeDisplay = timeFormatter.format(now);
+  const dateDisplay = clock.date || "Synchronizing date…";
+  const mobileDateDisplay = clock.mobileDate || "Loading…";
+  const timeDisplay = clock.time || "--:--:--";
 
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
   useEffect(() => {
     const keydown = event => { if (event.key === 'Escape') setSidebarOpen(false); };
     document.addEventListener('keydown', keydown);

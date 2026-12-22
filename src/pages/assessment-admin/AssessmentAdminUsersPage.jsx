@@ -152,14 +152,14 @@ export default function AssessmentAdminUsersPage({ onUnauthorized, onInitialLoad
   useEffect(() => {
     let active = true, pending = false, queued = false;
     let subscriptionConfirmed = false, hasConnectedOnce = portalSocket.connected;
-    let lastFallbackCheck = Date.now(), eventVerificationTimer = null;
+    let lastFallbackCheck = performance.now(), eventVerificationTimer = null;
     const controller = new AbortController();
     const load = async (queueIfPending = false) => {
       if (!active || document.visibilityState === 'hidden') return;
       if (pending) { if (queueIfPending) queued = true; return; }
       pending = true;
       try {
-        const response = await portalApi.get('/api/assessment-portal/users', { timeout: 90000, signal: controller.signal, params: { _fresh: Date.now() } });
+        const response = await portalApi.get('/api/assessment-portal/users', { timeout: 90000, signal: controller.signal, params: { _fresh: `${performance.timeOrigin}-${performance.now()}` } });
         const result = response.data?.data;
         if (!Array.isArray(result?.items) || !result?.summary || !result.checkedAt) throw new Error('Invalid staff directory response.');
         const ageAtReceiptMs = dutyAgeAtReceipt(result);
@@ -181,14 +181,14 @@ export default function AssessmentAdminUsersPage({ onUnauthorized, onInitialLoad
     };
     const handleAttendanceEvent = () => {
       if (!active || document.visibilityState === 'hidden') return;
-      lastFallbackCheck = Date.now();
+      lastFallbackCheck = performance.now();
       void load(true);
       // An event can arrive just before a short server-side duty cache expires.
       // Coalesce a trailing verification so that such a change is not missed.
       if (eventVerificationTimer === null) {
         eventVerificationTimer = window.setTimeout(() => {
           eventVerificationTimer = null;
-          lastFallbackCheck = Date.now();
+          lastFallbackCheck = performance.now();
           void load(true);
         }, ATTENDANCE_LIVE_REFRESH_MS);
       }
@@ -214,7 +214,7 @@ export default function AssessmentAdminUsersPage({ onUnauthorized, onInitialLoad
     });
     const timer = window.setInterval(() => {
       if (!active || document.visibilityState === 'hidden') return;
-      const time = Date.now();
+      const time = performance.now();
       const delay = portalSocket.connected && subscriptionConfirmed
         ? ATTENDANCE_SOCKET_FALLBACK_MS : ATTENDANCE_LIVE_REFRESH_MS;
       if (time - lastFallbackCheck < delay) return;
@@ -224,7 +224,7 @@ export default function AssessmentAdminUsersPage({ onUnauthorized, onInitialLoad
     const visible = () => {
       if (document.visibilityState === 'visible') {
         setNow(performance.now());
-        lastFallbackCheck = Date.now();
+        lastFallbackCheck = performance.now();
         void load(true);
       }
     };

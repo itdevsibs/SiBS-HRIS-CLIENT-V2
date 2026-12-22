@@ -1,33 +1,17 @@
-import { createSystemDateTimeFormatter } from "@/lib/axios/dateFormatter";
 import {
-  Activity,
   ArrowRight,
-  BarChart3,
-  BookOpen,
   BriefcaseBusiness,
   Building2,
   Calendar,
   CalendarDays,
   ChevronRight,
-  CircleUser,
-  ClipboardCheck,
   ClipboardList,
   Clock,
-  DollarSign,
-  FileClock,
-  FileCog,
   FileText,
-  Gift,
-  LayoutDashboard,
   Loader2,
-  Mail,
-  MapPin,
   Menu,
-  PieChart,
   Search,
   Table2,
-  TrendingDown,
-  UserCog,
   UserRound,
   Users,
   X,
@@ -47,8 +31,13 @@ import { useUser } from "../../services/context/UserContext";
 import { useHeader } from "../../services/context/HeaderContext";
 import { usePersistentHeader } from "../../services/context/PersistentHeaderContext";
 import { getEmployee } from "../../lib/axios/getEmployee";
+import { getJobDescriptions } from "../../lib/axios/getJobDescription";
+import { getAvailablePositions } from "../../lib/axios/getAvailablePosition";
+import { normalizeAvailablePositionRecord } from "../../lib/utils/availablePositions/availablePositionId";
+import { buildGlobalSearchModules, getGlobalSearchNavigation, globalSearchScope, normalizeGlobalSearchText, scoreGlobalSearchModule, subscribeGlobalSearchNavigation } from "../../lib/utils/search/globalSearchNavigationClient";
+import { RECRUITMENT_TABS, canViewRecruitmentQuestionBank } from "../recruitment/settings/recruitmentSettingsConstants";
 import { getMyEmployeeProfilePicture } from "../../lib/axios/employeeProfile";
-import { getManilaClock } from "../../lib/axios/getAuditNotifications";
+import { getManilaClockSnapshot, subscribeManilaClock } from "../../lib/utils/time/hrisManilaClock";
 import {
   sanitizeDisplayFullName,
   sanitizeMiddleName,
@@ -58,602 +47,83 @@ import NotificationDropdown from "./dropdown/NotificationDropdown";
 import HeaderCalendarModal from "./HeaderCalendarModal";
 import AuditNotificationBell from "./AuditNotificationBell";
 import RecruitmentSettingsTabs from "../recruitment/settings/RecruitmentSettingsTabs";
-import { canViewHrSettingsGroups, getHrSettingsGroup } from "../../config/hrSettingsNavigation";
-
-const manilaDateFormatter = createSystemDateTimeFormatter("en-PH", {
-  timeZone: "Asia/Manila",
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-  weekday: "long",
-});
-const manilaMobileDateFormatter = createSystemDateTimeFormatter("en-PH", {
-  timeZone: "Asia/Manila",
-  month: "short",
-  day: "numeric",
-  weekday: "short",
-});
-const manilaTimeFormatter = createSystemDateTimeFormatter("en-PH", {
-  timeZone: "Asia/Manila",
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: true,
-});
-
-const manilaClockListeners = new Set();
-let manilaClockSnapshot = { date: "", mobileDate: "", time: "" };
-let manilaAuthoritativeEpochMs = null;
-let manilaPerformanceAnchorMs = null;
-let manilaSyncInFlight = false;
-let manilaTickInterval = null;
-let manilaResyncInterval = null;
-let manilaEventsBound = false;
-
-function getManilaDisplayNow() {
-  if (
-    Number.isFinite(manilaAuthoritativeEpochMs) &&
-    Number.isFinite(manilaPerformanceAnchorMs)
-  ) {
-    // Monotonic elapsed time avoids clock jumps when a device's system
-    // clock is changed after successful server synchronization.
-    return new Date(
-      manilaAuthoritativeEpochMs + Math.max(0, performance.now() - manilaPerformanceAnchorMs),
-    );
-  }
-  return new Date();
-}
-
-function updateManilaClockSnapshot() {
-  const displayNow = getManilaDisplayNow();
-  const nextDate = manilaDateFormatter.format(displayNow);
-  const nextMobileDate = manilaMobileDateFormatter.format(displayNow);
-  const nextTime = manilaTimeFormatter.format(displayNow);
-  if (
-    manilaClockSnapshot.date === nextDate &&
-    manilaClockSnapshot.mobileDate === nextMobileDate &&
-    manilaClockSnapshot.time === nextTime
-  ) {
-    return;
-  }
-  manilaClockSnapshot = {
-    date: nextDate,
-    mobileDate: nextMobileDate,
-    time: nextTime,
-  };
-  manilaClockListeners.forEach((listener) => listener());
-}
-
-async function syncManilaClock() {
-  if (manilaSyncInFlight) return;
-  manilaSyncInFlight = true;
-  try {
-    const requestStartedAt = performance.now();
-    const payload = await getManilaClock();
-    const requestEndedAt = performance.now();
-
-    const nextEpochMs = Number(payload?.serverEpochMs);
-    if (
-      !payload?.success ||
-      payload?.timeZone !== "Asia/Manila" ||
-      !Number.isFinite(nextEpochMs) ||
-      nextEpochMs <= 0
-    ) return;
-
-    manilaAuthoritativeEpochMs =
-      nextEpochMs + Math.max(0, requestEndedAt - requestStartedAt) / 2;
-    manilaPerformanceAnchorMs = requestEndedAt;
-    updateManilaClockSnapshot();
-  } catch (error) {
-    console.warn(
-      "[Header] Unable to synchronize authoritative Manila clock:",
-      error?.message || error,
-    );
-  } finally {
-    manilaSyncInFlight = false;
-  }
-}
-
-function handleManilaClockResume() {
-  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-  updateManilaClockSnapshot();
-  void syncManilaClock();
-}
-
-function startManilaClockLoop() {
-  if (typeof window === "undefined") return;
-  updateManilaClockSnapshot();
-  if (!manilaTickInterval) {
-    void syncManilaClock();
-    manilaTickInterval = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      updateManilaClockSnapshot();
-    }, 1000);
-    manilaResyncInterval = window.setInterval(syncManilaClock, 5 * 60_000);
-  }
-  if (!manilaEventsBound) {
-    manilaEventsBound = true;
-    window.addEventListener("focus", handleManilaClockResume);
-    document.addEventListener("visibilitychange", handleManilaClockResume);
-  }
-}
-
-function stopManilaClockLoop() {
-  if (manilaClockListeners.size > 0 || typeof window === "undefined") return;
-  if (manilaTickInterval) {
-    window.clearInterval(manilaTickInterval);
-    manilaTickInterval = null;
-  }
-  if (manilaResyncInterval) {
-    window.clearInterval(manilaResyncInterval);
-    manilaResyncInterval = null;
-  }
-  if (manilaEventsBound) {
-    manilaEventsBound = false;
-    window.removeEventListener("focus", handleManilaClockResume);
-    document.removeEventListener("visibilitychange", handleManilaClockResume);
-  }
-}
-
-function subscribeManilaClock(listener) {
-  manilaClockListeners.add(listener);
-  startManilaClockLoop();
-  return () => {
-    manilaClockListeners.delete(listener);
-    stopManilaClockLoop();
-  };
-}
+import { HR_SETTINGS_GROUPS, canViewHrSettingsGroups, getHrSettingsGroup } from "../../config/hrSettingsNavigation";
 
 const ManilaClockText = memo(function ManilaClockText({ field, fallback }) {
   const value = useSyncExternalStore(
     subscribeManilaClock,
-    () => manilaClockSnapshot[field],
+    () => getManilaClockSnapshot()[field],
     () => "",
   );
   return value || fallback;
 });
 
-const ADMIN_ROLES = [
-  "admin",
-  "ta",
-  "hr",
-  "hr_admin",
-  "hradmin",
-  "finance",
-  "manager",
-  "som",
-  "executive",
-  "super_admin",
-  "superadmin",
-  "super_administrator",
-];
-
-const ALL_ADMIN_ACCESS = [1, 2, 3, 4, 5, 6, 7, 10];
-
 const HEADER_PROFILE_PICTURE_UPDATED_EVENT = "sibs:profile-picture-updated";
+const EMPTY_SEARCH = { key: "", rows: {}, pending: [], failed: [] };
+const CATEGORY_LABELS = { all: "All", modules: "Modules", employees: "Employees", jobs: "Job Descriptions", positions: "Positions", accounts: "Accounts" };
 
-const SEARCHABLE_MODULES = [
-  {
-    label: "Dashboard",
-    group: "Employee Access",
-    description: "Employee dashboard and personal overview",
-    path: "/dashboard/employee",
-    scope: "employee",
-    icon: LayoutDashboard,
-    keywords: ["home", "employee dashboard", "my dashboard"],
-  },
-  {
-    label: "My Profile",
-    group: "Employee Access",
-    description: "Personal employee profile",
-    path: "/profile/user",
-    scope: "employee",
-    icon: CircleUser,
-    keywords: ["profile", "personal details", "employee profile"],
-  },
-  {
-    label: "My Schedule",
-    group: "Employee Access",
-    description: "Employee work schedule",
-    path: "/schedule",
-    scope: "employee",
-    icon: CalendarDays,
-    keywords: ["schedule", "shift", "roster"],
-  },
-  {
-    label: "Dashboard",
-    group: "Core HR",
-    description: "System-wide control and governance dashboard",
-    path: "/dashboard/super-admin",
-    scope: "admin",
-    allowedUsers: [7],
-    icon: LayoutDashboard,
-    keywords: ["super admin", "system dashboard", "governance", "command center"],
-  },
-  {
-    label: "Dashboard",
-    group: "Core HR",
-    description: "HRIS administrative dashboard",
-    path: "/dashboard/admin",
-    scope: "admin",
-    allowedUsers: [2, 3, 6],
-    icon: LayoutDashboard,
-    keywords: ["home", "hr dashboard", "admin dashboard"],
-  },
-  {
-    label: "Dashboard",
-    group: "Core HR",
-    description: "Talent acquisition dashboard",
-    path: "/recruitment/ta-dashboard",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 7],
-    icon: LayoutDashboard,
-    keywords: ["talent acquisition", "recruitment dashboard", "ta"],
-  },
-  {
-    label: "Dashboard",
-    group: "Core HR",
-    description: "Operations management dashboard",
-    path: "/recruitment/om-dashboard",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 7],
-    icon: LayoutDashboard,
-    keywords: ["operations manager", "operations dashboard", "om"],
-  },
-  {
-    label: "Team Leaders Dashboard",
-    group: "Core HR",
-    description: "Team Leader hiring overview",
-    path: "/dashboard/team-leader",
-    scope: "admin",
-    allowedUsers: [8],
-    icon: LayoutDashboard,
-    keywords: ["dashboard", "team leader", "team leaders", "tl"],
-  },
-  {
-    label: "Employees",
-    group: "Core HR",
-    description: "Employee Directory and employee records",
-    path: "/employee",
-    scope: "admin",
-    allowedUsers: ALL_ADMIN_ACCESS,
-    icon: Users,
-    keywords: [
-      "employee",
-      "employees",
-      "employee directory",
-      "staff",
-      "people",
-      "profile",
-    ],
-  },
-  {
-    label: "Attendance",
-    group: "Core HR",
-    description: "Time and attendance records",
-    path: "/attendance",
-    scope: "all",
-    icon: Clock,
-    keywords: ["attendance", "time", "time and attendance", "timelog"],
-  },
-  {
-    label: "Leaves",
-    group: "Core HR",
-    description: "Leave requests and time off",
-    path: "/leaves",
-    scope: "all",
-    icon: Calendar,
-    keywords: ["leave", "leaves", "time off", "vacation", "absence"],
-  },
-  {
-    label: "Resignation Management",
-    group: "Core HR",
-    description: "Employee resignation records and workflows",
-    path: "/resignation",
-    scope: "all",
-    icon: FileText,
-    keywords: ["resignation", "attrition", "offboarding", "exit"],
-  },
-  {
-    label: "Workforce & Hiring Overview",
-    group: "Recruitment",
-    description: "Hiring ramps and workforce overview",
-    path: "/recruitment/workforce-hiring-overview",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    icon: CalendarDays,
-    keywords: ["workforce", "hiring", "overview", "ramps", "recruitment"],
-  },
-  {
-    label: "Workforce & Hiring Plan",
-    group: "Recruitment",
-    description: "Weekly workforce and hiring plans",
-    path: "/recruitment/workforce-hiring-plan",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    icon: CalendarDays,
-    keywords: ["workforce", "hiring plan", "weekly hiring", "recruitment"],
-  },
-  {
-    label: "Job Description",
-    group: "Recruitment",
-    description: "Job descriptions and approval records",
-    path: "/recruitment/job-description",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: ClipboardList,
-    keywords: ["job description", "jd", "position description", "role"],
-  },
-  {
-    label: "Hiring Needs Intake",
-    group: "Recruitment",
-    description: "Requisition and downsize requests",
-    path: "/recruitment/hiring-needs",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 5, 6, 7, 10],
-    icon: FileText,
-    keywords: ["hiring needs", "requisition", "downsize", "headcount"],
-  },
-  {
-    label: "Available Positions",
-    group: "Recruitment",
-    description: "Approved and open positions",
-    path: "/recruitment/available-positions",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 7],
-    icon: BriefcaseBusiness,
-    keywords: ["available position", "open positions", "vacancies", "jobs"],
-  },
-  {
-    label: "Sourcing Analytics",
-    group: "Recruitment",
-    description: "Candidate sourcing performance",
-    path: "/recruitment/sourcing-analytics",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: BarChart3,
-    keywords: ["sourcing", "analytics", "channels", "candidates"],
-  },
-  {
-    label: "Talent Pool",
-    group: "Recruitment",
-    description: "Candidate and talent pool records",
-    path: "/recruitment/talent-pool",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: Users,
-    keywords: ["talent pool", "candidates", "applicants", "people"],
-  },
-  {
-    label: "Candidate Pipeline",
-    group: "Recruitment",
-    description: "Candidate stage and pipeline management",
-    path: "/recruitment/candidate-pipeline",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: Table2,
-    keywords: ["candidate pipeline", "pipeline", "stages", "applicants"],
-  },
-  {
-    label: "Offers",
-    group: "Recruitment",
-    description: "Job offer preparation and tracking",
-    path: "/recruitment/offers",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: Gift,
-    keywords: ["offers", "job offers", "offer letter"],
-  },
-  {
-    label: "Employee Onboarding",
-    group: "Onboarding",
-    description: "New hire onboarding activities",
-    path: "/recruitment/onboarding",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: ClipboardList,
-    keywords: ["onboarding", "new hire", "requirements"],
-  },
-  {
-    label: "Action Items",
-    group: "Recruitment",
-    description: "Recruitment tasks and pending actions",
-    path: "/recruitment/action-items",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: Activity,
-    keywords: ["action items", "tasks", "pending actions"],
-  },
-  {
-    label: "Weekly Reports",
-    group: "Recruitment",
-    description: "Weekly recruitment reports",
-    path: "/recruitment/weekly-reports",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 5, 6, 7, 10],
-    icon: FileClock,
-    keywords: ["weekly reports", "reports", "weekly"],
-  },
-  {
-    label: "Attrition Reports",
-    group: "Recruitment",
-    description: "Workforce separations and attrition trends",
-    path: "/recruitment/attrition-reports",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 5, 6, 7, 10],
-    icon: TrendingDown,
-    keywords: ["attrition reports", "attrition", "separations", "turnover", "resignations"],
-  },
-  {
-    label: "Candidate Experience",
-    group: "Recruitment",
-    description: "Candidate feedback and experience",
-    path: "/recruitment/candidate-experience",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: BookOpen,
-    keywords: ["candidate experience", "feedback", "experience"],
-  },
-  {
-    label: "Approval Requests",
-    group: "Communications",
-    description: "Pending HRIS approval workflows",
-    path: "/approval-request",
-    scope: "admin",
-    allowedUsers: [3, 4, 5, 6, 7, 10],
-    icon: ClipboardCheck,
-    keywords: ["approval", "approvals", "requests", "workflow"],
-  },
-  {
-    label: "Email Logs",
-    group: "Communications",
-    description: "System email delivery logs",
-    path: "/email-logs",
-    scope: "admin",
-    allowedUsers: ALL_ADMIN_ACCESS,
-    icon: Mail,
-    keywords: ["email logs", "emails", "mail", "delivery"],
-  },
-  {
-    label: "Reports",
-    group: "Analytics",
-    description: "HRIS reports and exports",
-    path: "/reports",
-    scope: "admin",
-    allowedUsers: ALL_ADMIN_ACCESS,
-    icon: BarChart3,
-    keywords: ["reports", "reporting", "export"],
-  },
-  {
-    label: "Analytics",
-    group: "Analytics",
-    description: "HRIS metrics and analytics",
-    path: "/analytics",
-    scope: "admin",
-    allowedUsers: ALL_ADMIN_ACCESS,
-    icon: PieChart,
-    keywords: ["analytics", "metrics", "dashboard", "insights"],
-  },
-  {
-    label: "Costs",
-    group: "Analytics",
-    description: "Workforce cost records",
-    path: "/costs",
-    scope: "admin",
-    allowedUsers: [4, 5, 6, 7, 10],
-    icon: DollarSign,
-    keywords: ["costs", "expenses", "finance"],
-  },
-  {
-    label: "Payroll",
-    group: "Analytics",
-    description: "Payroll records and processing",
-    path: "/payroll",
-    scope: "admin",
-    allowedUsers: [4, 5, 6, 7, 10],
-    icon: DollarSign,
-    keywords: ["payroll", "salary", "pay"],
-  },
-  {
-    label: "Departments",
-    group: "Administration",
-    description: "Department configuration",
-    path: "/departments",
-    scope: "admin",
-    allowedUsers: [3, 4, 5, 6, 7, 10],
-    icon: Building2,
-    keywords: ["departments", "department", "organization"],
-  },
-  {
-    label: "Office Locations",
-    group: "Administration",
-    description: "Office site and location configuration",
-    path: "/locations",
-    scope: "admin",
-    allowedUsers: [3, 4, 5, 6, 7, 10],
-    icon: MapPin,
-    keywords: ["office locations", "locations", "sites", "office"],
-  },
-  {
-    label: "Recruitment Settings",
-    group: "Settings",
-    description: "Recruitment rules and approval settings",
-    path: "/settings/recruitment-settings",
-    scope: "admin",
-    allowedUsers: [1, 2, 3, 6, 7],
-    icon: FileCog,
-    keywords: ["recruitment settings", "settings", "approval settings"],
-  },
-  {
-    label: "User Settings",
-    group: "Settings",
-    description: "User access, assigned accounts, and department access",
-    path: "/settings/user-settings",
-    scope: "admin",
-    allowedUsers: [7],
-    icon: UserCog,
-    keywords: [
-      "user settings",
-      "account settings",
-      "user access",
-      "permissions",
-      "assigned accounts",
-      "settings",
-    ],
-  },
-];
-
-function normalizeText(value) {
-  return String(value ?? "")
-    .trim()
-    .toLowerCase();
+function directoryQuery(query) {
+  return String(query).trim().replace(/^sibs[\s-]*([0-9]+)$/i, "$1");
 }
 
-function normalizeRole(value) {
-  return normalizeText(value).replace(/[\s-]+/g, "_");
-}
-
-function getUserAccess(user) {
-  return Number(
-    user?.admin_access ??
-      user?.adminAccess ??
-      user?.access ??
-      user?.gy_user_access ??
-      user?.gyUserAccess ??
-      0,
-  );
-}
-
-function isAdminUser(user) {
-  const adminAccess = getUserAccess(user);
-
-  return (
-    (Number.isInteger(adminAccess) && adminAccess >= 1 && adminAccess <= 10) ||
-    ADMIN_ROLES.includes(normalizeRole(user?.role))
-  );
-}
-
-function canAccessModule(moduleItem, user) {
-  const role = normalizeRole(user?.role);
-  const adminUser = isAdminUser(user);
-
-  if (moduleItem.scope === "employee" && role !== "employee") return false;
-  if (moduleItem.path === "/dashboard/team-leader" && role === "employee") return false;
-  if (moduleItem.scope === "admin" && !adminUser) return false;
-
-  if (
-    Array.isArray(moduleItem.allowedUsers) &&
-    !moduleItem.allowedUsers.includes(getUserAccess(user))
-  ) {
-    return false;
+function makeSettingsSearchItems(user, sidebarItems) {
+  if (!sidebarItems.some(item => item.path === "/settings/recruitment")) return [];
+  const settings = RECRUITMENT_TABS
+    .filter(tab => tab.subpanel && (tab.subpanel !== "question-bank" || canViewRecruitmentQuestionBank(user)))
+    .map(tab => ({ label: tab.label, group: "Recruitment Settings", path: "/settings/recruitment/" + tab.subpanel, icon: tab.icon }));
+  if (canViewHrSettingsGroups(user)) {
+    for (const group of HR_SETTINGS_GROUPS) {
+      for (const item of group.items) {
+        settings.push({ label: item.label, group: "Recruitment Settings / " + group.label, path: item.path, icon: FileText });
+      }
+    }
   }
-
-  return true;
+  return settings;
 }
 
-function canSearchEmployeeDirectory(user) {
-  const role = normalizeRole(user?.role);
-  return role !== "employee" && (isAdminUser(user) || getUserAccess(user) > 0);
+function getAccountSearchResults(result, query) {
+  const q = normalizeGlobalSearchText(query);
+  if (!q) return [];
+  const accounts = (Array.isArray(result.accountOptions) ? result.accountOptions : [])
+    .map(option => typeof option === "string" ? option : String(option?.value ?? option?.label ?? ""))
+    .filter(name => name && name.toLowerCase() !== "all" && q.split(" ").every(term => normalizeGlobalSearchText(name).includes(term)));
+  return [...new Map(accounts.map(name => [normalizeGlobalSearchText(name), name])).values()]
+    .sort((a,b) => Number(normalizeGlobalSearchText(b) === q) - Number(normalizeGlobalSearchText(a) === q) || a.localeCompare(b))
+    .slice(0,8).map(name => ({
+      type: "account", label: name, group: "Account", description: "View employees assigned to this account",
+      path: "/employee?globalSearchAccount=" + encodeURIComponent(name), icon: Building2,
+    }));
+}
+
+function getJobSearchResults(rows) {
+  const matches = (Array.isArray(rows) ? rows : []).filter(Boolean).flatMap(row => {
+    const rawId = firstValue(row.rawId, row.raw_id, row.raw?.id, row.id);
+    const label = firstValue(row.roleTitle, row.role_title, row.documentTitle, row.document_title, row.title);
+    if (!rawId || !label) return [];
+    return [{ type: "job", label, group: "Job Description", icon: ClipboardList,
+      description: [row.jdCode || row.jd_code, row.documentTitle || row.document_title].filter(Boolean).join(" • "),
+      path: "/recruitment/job-description/view/" + encodeURIComponent(rawId) }];
+  });
+  return [...new Map(matches.map(item => [item.path, item])).values()].slice(0, 8);
+}
+
+function getPositionSearchResults(rows) {
+  const matches = (Array.isArray(rows) ? rows : []).filter(Boolean).flatMap(row => {
+    const position = normalizeAvailablePositionRecord(row);
+    const title = firstValue(position.positionTitle, position.position_title, position.title);
+    const identifier = position.positionId && position.positionId !== "—" ? position.positionId : title;
+    const lookup = firstValue(position.sourcePositionId, title);
+    if (!title || !identifier) return [];
+    return [{ type: "position", label: title, group: "Available Position", icon: BriefcaseBusiness,
+      description: [position.positionId, position.accountName || position.account_name, position.status].filter(Boolean).join(" • "),
+      path: "/recruitment/available-positions?globalSearch=" + encodeURIComponent(identifier) + "&globalSearchLookup=" + encodeURIComponent(lookup) }];
+  });
+  return [...new Map(matches.map(item => [item.path, item])).values()].slice(0, 8);
+}
+
+function successfulSearch(result) {
+  if (result?.success === false || !result) throw new Error("Search source unavailable");
+  return result;
 }
 
 function firstValue(...values) {
@@ -794,7 +264,7 @@ function normalizeEmployeeResults(result, searchKeyword = "") {
 
   const cleanKeyword = String(searchKeyword ?? "").trim().toLowerCase();
 
-  const mapped = rows
+  const mappedRows = rows
     .map((employee) => ({
       type: "employee",
       employee,
@@ -805,6 +275,7 @@ function normalizeEmployeeResults(result, searchKeyword = "") {
       breadcrumb: "Employees › Employee Data",
     }))
     .filter((item) => item.sibsId);
+  const mapped = [...new Map(mappedRows.map(item => [item.sibsId, item])).values()];
 
   if (!cleanKeyword) return mapped.slice(0, 6);
 
@@ -825,24 +296,6 @@ function normalizeEmployeeResults(result, searchKeyword = "") {
     .slice(0, 6);
 }
 
-function scoreModule(moduleItem, query) {
-  const label = normalizeText(moduleItem.label);
-  const group = normalizeText(moduleItem.group);
-  const description = normalizeText(moduleItem.description);
-  const keywords = (moduleItem.keywords || []).map(normalizeText);
-
-  if (label === query) return 0;
-  if (label.startsWith(query)) return 1;
-  if (keywords.some((keyword) => keyword === query)) return 2;
-  if (keywords.some((keyword) => keyword.startsWith(query))) return 3;
-  if (label.includes(query)) return 4;
-  if (keywords.some((keyword) => keyword.includes(query))) return 5;
-  if (group.includes(query)) return 6;
-  if (description.includes(query)) return 7;
-
-  return Number.POSITIVE_INFINITY;
-}
-
 function HighlightMatch({ text, query }) {
   const safeText = String(text ?? "");
   const cleanQuery = String(query ?? "").trim();
@@ -858,7 +311,7 @@ function HighlightMatch({ text, query }) {
   return (
     <span>
       {parts.map((part, i) =>
-        regex.test(part) ? (
+        i % 2 === 1 ? (
           <span
             key={i}
             className="font-black text-sibs-orange underline decoration-sibs-orange/40"
@@ -881,7 +334,7 @@ function SearchResultButton({
   onHover,
   onSelect,
 }) {
-  const Icon = item.icon || UserRound;
+  const Icon = item.icon || (item.type === "module" ? FileText : UserRound);
 
   if (item.type === "employee") {
     return (
@@ -984,10 +437,10 @@ function SearchResultButton({
 const RECENT_SEARCHES_STORAGE_KEY = "sibs_hris_recent_searches";
 const RECENT_PROFILES_STORAGE_KEY = "sibs_hris_recent_profiles";
 
-function getRecentSearchesFromStorage() {
+function getRecentSearchesFromStorage(scope) {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(RECENT_SEARCHES_STORAGE_KEY);
+    const raw = sessionStorage.getItem(RECENT_SEARCHES_STORAGE_KEY + ":" + scope);
     const parsed = JSON.parse(raw || "[]");
     return Array.isArray(parsed) ? parsed.filter(Boolean).slice(0, 5) : [];
   } catch {
@@ -995,48 +448,48 @@ function getRecentSearchesFromStorage() {
   }
 }
 
-function saveRecentSearchToStorage(term) {
+function saveRecentSearchToStorage(term, scope) {
   if (!term || typeof term !== "string" || typeof window === "undefined") return [];
   const cleanTerm = term.trim();
-  if (cleanTerm.length < 2) return getRecentSearchesFromStorage();
+  if (cleanTerm.length < 2) return getRecentSearchesFromStorage(scope);
   try {
-    const existing = getRecentSearchesFromStorage().filter(
+    const existing = getRecentSearchesFromStorage(scope).filter(
       (t) => String(t).toLowerCase() !== cleanTerm.toLowerCase(),
     );
     const updated = [cleanTerm, ...existing].slice(0, 5);
-    localStorage.setItem(RECENT_SEARCHES_STORAGE_KEY, JSON.stringify(updated));
+    sessionStorage.setItem(RECENT_SEARCHES_STORAGE_KEY + ":" + scope, JSON.stringify(updated));
     return updated;
   } catch {
-    return getRecentSearchesFromStorage();
+    return getRecentSearchesFromStorage(scope);
   }
 }
 
-function removeRecentSearchFromStorage(term) {
+function removeRecentSearchFromStorage(term, scope) {
   if (typeof window === "undefined") return [];
   try {
-    const updated = getRecentSearchesFromStorage().filter(
+    const updated = getRecentSearchesFromStorage(scope).filter(
       (t) => String(t).toLowerCase() !== String(term).toLowerCase(),
     );
-    localStorage.setItem(RECENT_SEARCHES_STORAGE_KEY, JSON.stringify(updated));
+    sessionStorage.setItem(RECENT_SEARCHES_STORAGE_KEY + ":" + scope, JSON.stringify(updated));
     return updated;
   } catch {
     return [];
   }
 }
 
-function clearRecentSearchesFromStorage() {
+function clearRecentSearchesFromStorage(scope) {
   if (typeof window === "undefined") return;
   try {
-    localStorage.removeItem(RECENT_SEARCHES_STORAGE_KEY);
+    sessionStorage.removeItem(RECENT_SEARCHES_STORAGE_KEY + ":" + scope);
   } catch {
     // Ignore
   }
 }
 
-function getRecentProfilesFromStorage() {
+function getRecentProfilesFromStorage(scope) {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(RECENT_PROFILES_STORAGE_KEY);
+    const raw = sessionStorage.getItem(RECENT_PROFILES_STORAGE_KEY + ":" + scope);
     const parsed = JSON.parse(raw || "[]");
     return Array.isArray(parsed) ? parsed.filter((p) => p && p.sibsId).slice(0, 4) : [];
   } catch {
@@ -1044,10 +497,10 @@ function getRecentProfilesFromStorage() {
   }
 }
 
-function saveRecentProfileToStorage(profile) {
+function saveRecentProfileToStorage(profile, scope) {
   if (!profile || !profile.sibsId || typeof window === "undefined") return [];
   try {
-    const existing = getRecentProfilesFromStorage().filter(
+    const existing = getRecentProfilesFromStorage(scope).filter(
       (p) => String(p.sibsId).toLowerCase() !== String(profile.sibsId).toLowerCase(),
     );
     const updated = [
@@ -1060,30 +513,30 @@ function saveRecentProfileToStorage(profile) {
       },
       ...existing,
     ].slice(0, 4);
-    localStorage.setItem(RECENT_PROFILES_STORAGE_KEY, JSON.stringify(updated));
+    sessionStorage.setItem(RECENT_PROFILES_STORAGE_KEY + ":" + scope, JSON.stringify(updated));
     return updated;
   } catch {
-    return getRecentProfilesFromStorage();
+    return getRecentProfilesFromStorage(scope);
   }
 }
 
-function removeRecentProfileFromStorage(sibsId) {
+function removeRecentProfileFromStorage(sibsId, scope) {
   if (typeof window === "undefined") return [];
   try {
-    const updated = getRecentProfilesFromStorage().filter(
+    const updated = getRecentProfilesFromStorage(scope).filter(
       (p) => String(p.sibsId).toLowerCase() !== String(sibsId).toLowerCase(),
     );
-    localStorage.setItem(RECENT_PROFILES_STORAGE_KEY, JSON.stringify(updated));
+    sessionStorage.setItem(RECENT_PROFILES_STORAGE_KEY + ":" + scope, JSON.stringify(updated));
     return updated;
   } catch {
     return [];
   }
 }
 
-function clearRecentProfilesFromStorage() {
+function clearRecentProfilesFromStorage(scope) {
   if (typeof window === "undefined") return;
   try {
-    localStorage.removeItem(RECENT_PROFILES_STORAGE_KEY);
+    sessionStorage.removeItem(RECENT_PROFILES_STORAGE_KEY + ":" + scope);
   } catch {
     // Ignore
   }
@@ -1093,7 +546,7 @@ const QUICK_SEARCH_CATEGORIES = [
   {
     label: "Employees",
     description: "Directory & Records",
-    path: "/employee/employee-data",
+    path: "/employee",
     icon: Users,
     color: "bg-blue-50 text-blue-600 border-blue-200 hover:bg-blue-100",
   },
@@ -1121,7 +574,8 @@ const QUICK_SEARCH_CATEGORIES = [
 ];
 
 function HeaderContent() {
-  const { user, loading } = useUser();
+  const { user, loading, isSwitchingRole = false } = useUser();
+  const scope = loading || isSwitchingRole ? "" : globalSearchScope(user);
   const { setMobileSidebarOpen } = useHeader();
   const navigate = useNavigate();
   const location = useLocation();
@@ -1162,12 +616,10 @@ function HeaderContent() {
   }, []);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [recentSearches, setRecentSearches] = useState(getRecentSearchesFromStorage);
-  const [recentProfiles, setRecentProfiles] = useState(getRecentProfilesFromStorage);
+  const [recentSearches, setRecentSearches] = useState(() => scope ? getRecentSearchesFromStorage(scope) : []);
+  const [recentProfiles, setRecentProfiles] = useState(() => scope ? getRecentProfilesFromStorage(scope) : []);
   const [activeCategory, setActiveCategory] = useState("all");
-  const [employeeResults, setEmployeeResults] = useState([]);
-  const [employeeLoading, setEmployeeLoading] = useState(false);
-  const [_employeeError, setEmployeeError] = useState("");
+  const [recordSearch, setRecordSearch] = useState(EMPTY_SEARCH);
   const [profilePictureUrl, setProfilePictureUrl] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
   const [compactSearch, setCompactSearch] = useState(() =>
@@ -1178,7 +630,7 @@ function HeaderContent() {
 
   const searchRootRef = useRef(null);
   const searchInputRef = useRef(null);
-  const employeeRequestRef = useRef(0);
+  const searchResultsRef = useRef(null);
 
   useEffect(() => {
     setMounted(true);
@@ -1276,7 +728,9 @@ function HeaderContent() {
   useEffect(() => {
     setSearchOpen(false);
     setActiveIndex(-1);
-  }, [pathname]);
+    setQuery("");
+    setActiveCategory("all");
+  }, [pathname, location.search]);
 
   useEffect(() => {
     function handleGlobalKeyDown(event) {
@@ -1291,87 +745,87 @@ function HeaderContent() {
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, []);
 
-  const normalizedQuery = normalizeText(query);
+  const normalizedQuery = normalizeGlobalSearchText(query);
+  const nav = useSyncExternalStore(subscribeGlobalSearchNavigation, getGlobalSearchNavigation, getGlobalSearchNavigation);
+  const sidebarItems = useMemo(() => scope && nav.scope === scope ? nav.items : [], [scope, nav]);
+  const modules = useMemo(() => buildGlobalSearchModules(sidebarItems, makeSettingsSearchItems(user, sidebarItems)), [user, sidebarItems]);
+  const allowedPaths = useMemo(() => new Set(sidebarItems.map(item => item.path)), [sidebarItems]);
+  const employeeSearchAllowed = allowedPaths.has("/employee");
+  const jobSearchAllowed = allowedPaths.has("/recruitment/job-description");
+  const positionSearchAllowed = allowedPaths.has("/recruitment/available-positions");
+  const moduleResults = useMemo(() => normalizedQuery ? modules
+    .map(item => ({ ...item, score: scoreGlobalSearchModule(item, normalizedQuery) }))
+    .filter(item => Number.isFinite(item.score))
+    .sort((a,b) => a.score - b.score || a.label.localeCompare(b.label)) : [], [modules, normalizedQuery]);
 
-  const moduleResults = useMemo(() => {
-    if (!normalizedQuery || !user) return [];
-
-    return SEARCHABLE_MODULES.filter((moduleItem) =>
-      canAccessModule(moduleItem, user),
-    )
-      .map((moduleItem) => ({
-        ...moduleItem,
-        type: "module",
-        score: scoreModule(moduleItem, normalizedQuery),
-      }))
-      .filter((moduleItem) => Number.isFinite(moduleItem.score))
-      .sort((a, b) => a.score - b.score || a.label.localeCompare(b.label))
-      .slice(0, 7);
-  }, [normalizedQuery, user]);
-
-  const employeeSearchAllowed = canSearchEmployeeDirectory(user);
+  const queryText = query.trim();
+  const canQuery = searchOpen && Boolean(scope) && normalizedQuery.length >= 2;
+  const searchKey = JSON.stringify([scope, queryText, employeeSearchAllowed, jobSearchAllowed, positionSearchAllowed]);
+  const sources = useMemo(() => [
+    ...(employeeSearchAllowed ? ["employees", "accounts"] : []),
+    ...(jobSearchAllowed ? ["jobs"] : []),
+    ...(positionSearchAllowed ? ["positions"] : []),
+  ], [employeeSearchAllowed, jobSearchAllowed, positionSearchAllowed]);
 
   useEffect(() => {
-    const trimmedQuery = query.trim();
-
-    if (!employeeSearchAllowed || trimmedQuery.length < 2) {
-      employeeRequestRef.current += 1;
-      setEmployeeResults([]);
-      setEmployeeLoading(false);
-      setEmployeeError("");
-      return undefined;
+    if (!canQuery || sources.length === 0) {
+      setRecordSearch(EMPTY_SEARCH);
+      return;
     }
-
-    const requestNumber = employeeRequestRef.current + 1;
-    employeeRequestRef.current = requestNumber;
     let cancelled = false;
-
-    const timer = window.setTimeout(async () => {
-      try {
-        setEmployeeLoading(true);
-        setEmployeeError("");
-
-        const result = await getEmployee(1, trimmedQuery, "All", {
-          department: "All",
-        });
-
-        if (cancelled || employeeRequestRef.current !== requestNumber) return;
-
-        setEmployeeResults(normalizeEmployeeResults(result, trimmedQuery));
-      } catch (error) {
-        if (cancelled || employeeRequestRef.current !== requestNumber) return;
-
-        setEmployeeResults([]);
-        setEmployeeError(
-          error?.response?.data?.message || "Failed to search employee directory.",
-        );
-      } finally {
-        if (!cancelled && employeeRequestRef.current === requestNumber) {
-          setEmployeeLoading(false);
-        }
+    setRecordSearch({ key: searchKey, rows: {}, pending: sources, failed: [] });
+    const finish = (categories, rows = {}, failed = false) => {
+      if (cancelled) return;
+      setRecordSearch(previous => previous.key !== searchKey ? previous : ({
+        key: searchKey, rows: { ...previous.rows, ...rows },
+        pending: previous.pending.filter(category => !categories.includes(category)),
+        failed: failed ? [...previous.failed, ...categories] : previous.failed,
+      }));
+    };
+    const timer = window.setTimeout(() => {
+      if (employeeSearchAllowed) {
+        Promise.resolve().then(() => getEmployee(1, directoryQuery(queryText), "All", { department: "All", includeAccounts: true }))
+          .then(successfulSearch)
+          .then(result => finish(["employees", "accounts"], {
+            employees: normalizeEmployeeResults(result, directoryQuery(queryText)),
+            accounts: getAccountSearchResults(result, queryText),
+          })).catch(() => finish(["employees", "accounts"], {}, true));
+      }
+      if (jobSearchAllowed) {
+        Promise.resolve().then(() => getJobDescriptions({ page: 1, limit: 8, search: queryText }))
+          .then(successfulSearch).then(result => finish(["jobs"], { jobs: getJobSearchResults(result.data) }))
+          .catch(() => finish(["jobs"], {}, true));
+      }
+      if (positionSearchAllowed) {
+        Promise.resolve().then(() => getAvailablePositions({ page: 1, limit: 8, search: queryText }))
+          .then(successfulSearch).then(result => finish(["positions"], { positions: getPositionSearchResults(result.data) }))
+          .catch(() => finish(["positions"], {}, true));
       }
     }, 250);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [canQuery, searchKey, sources, queryText, employeeSearchAllowed, jobSearchAllowed, positionSearchAllowed]);
 
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [employeeSearchAllowed, query]);
-
-  const allResults = useMemo(() => {
-    if (!normalizedQuery) return [];
-    return [...moduleResults, ...employeeResults];
-  }, [normalizedQuery, moduleResults, employeeResults]);
-
-  const displayedResults = useMemo(() => {
-    if (activeCategory === "employees") return employeeResults;
-    if (activeCategory === "modules") return moduleResults;
-    return allResults;
-  }, [activeCategory, employeeResults, moduleResults, allResults]);
+  const currentRecords = canQuery && recordSearch.key === searchKey ? recordSearch : EMPTY_SEARCH;
+  const employeeResults = currentRecords.rows.employees || [];
+  const categories = ["all", ...(employeeSearchAllowed ? ["employees"] : []), ...(jobSearchAllowed ? ["jobs"] : []), ...(positionSearchAllowed ? ["positions"] : []), ...(employeeSearchAllowed ? ["accounts"] : []), "modules"];
+  const allResults = normalizedQuery ? [...moduleResults, ...employeeResults, ...(currentRecords.rows.jobs || []), ...(currentRecords.rows.positions || []), ...(currentRecords.rows.accounts || [])] : [];
+  const resultsByCategory = { all: allResults, modules: moduleResults, employees: employeeResults, jobs: currentRecords.rows.jobs || [], positions: currentRecords.rows.positions || [], accounts: currentRecords.rows.accounts || [] };
+  const effectiveCategory = categories.includes(activeCategory) ? activeCategory : "all";
+  const displayedResults = resultsByCategory[effectiveCategory];
+  const pendingCategories = canQuery && currentRecords === EMPTY_SEARCH ? sources : currentRecords.pending;
+  const categoryLoading = pendingCategories.some(category => effectiveCategory === "all" || effectiveCategory === category);
+  const categoryFailures = currentRecords.failed.filter(category => effectiveCategory === "all" || effectiveCategory === category);
+  const employeeLoading = pendingCategories.length > 0;
+  const resultsSignature = displayedResults.map(item => item.type === "employee" ? "emp-" + item.sibsId : item.path).join("|");
 
   useEffect(() => {
-    setActiveIndex(displayedResults.length > 0 ? 0 : -1);
-  }, [normalizedQuery, displayedResults.length, activeCategory]);
+    setActiveIndex(displayedResults.length ? 0 : -1);
+  }, [normalizedQuery, resultsSignature, effectiveCategory]);
+  useEffect(() => {
+    if (searchOpen && activeIndex >= 0) {
+      searchResultsRef.current?.querySelector("#header-search-result-" + activeIndex)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeIndex, searchOpen]);
 
   function closeSearch({ clear = false } = {}) {
     setSearchOpen(false);
@@ -1379,16 +833,17 @@ function HeaderContent() {
 
     if (clear) {
       setQuery("");
-      setEmployeeResults([]);
-      setEmployeeError("");
+      setRecordSearch(EMPTY_SEARCH);
+      setActiveCategory("all");
     }
   }
 
   function selectSearchResult(item) {
-    if (!item) return;
+    if (!item || !scope) return;
+    if (item.type === "employee" && !employeeSearchAllowed) return;
 
     if (query.trim()) {
-      const updated = saveRecentSearchToStorage(query.trim());
+      const updated = saveRecentSearchToStorage(query.trim(), scope);
       setRecentSearches(updated);
     }
 
@@ -1397,7 +852,7 @@ function HeaderContent() {
     if (item.type === "employee") {
       sessionStorage.setItem("selectedEmployeeId", item.sibsId);
       sessionStorage.removeItem("selectedCandidateId");
-      const updatedProfiles = saveRecentProfileToStorage(item);
+      const updatedProfiles = saveRecentProfileToStorage(item, scope);
       setRecentProfiles(updatedProfiles);
 
       if (typeof window !== "undefined") {
@@ -1423,18 +878,18 @@ function HeaderContent() {
   function handleRecentSearchClick(term) {
     setQuery(term);
     setSearchOpen(true);
-    saveRecentSearchToStorage(term);
+    saveRecentSearchToStorage(term, scope);
     searchInputRef.current?.focus();
   }
 
   function handleRemoveRecent(term, event) {
     event.stopPropagation();
-    const updated = removeRecentSearchFromStorage(term);
+    const updated = removeRecentSearchFromStorage(term, scope);
     setRecentSearches(updated);
   }
 
   function handleClearAllRecent() {
-    clearRecentSearchesFromStorage();
+    clearRecentSearchesFromStorage(scope);
     setRecentSearches([]);
   }
 
@@ -1495,14 +950,9 @@ function HeaderContent() {
 
   const formattedName = formatEmployeeName(user || {}) || "USER";
 
-  const showSearchPanel = searchOpen;
+  const showSearchPanel = searchOpen && Boolean(scope);
   const isQueryEmpty = !query.trim();
-  const noResults =
-    !isQueryEmpty &&
-    !employeeLoading &&
-    moduleResults.length === 0 &&
-    employeeResults.length === 0 &&
-    (!employeeSearchAllowed || query.trim().length >= 2);
+  const noResults = !isQueryEmpty && (normalizedQuery.length >= 2 || sources.length === 0) && !categoryLoading && !categoryFailures.length && displayedResults.length === 0;
 
   return (
     <header className="sibs-dashboard-header">
@@ -1540,6 +990,7 @@ function HeaderContent() {
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
+                setActiveIndex(-1);
                 setSearchOpen(true);
               }}
               onFocus={() => {
@@ -1553,10 +1004,11 @@ function HeaderContent() {
               }
               autoComplete="off"
               role="combobox"
+              aria-label="Global HRIS search"
               aria-expanded={showSearchPanel}
               aria-controls="header-global-search-results"
               aria-activedescendant={
-                activeIndex >= 0
+                showSearchPanel && activeIndex >= 0 && activeIndex < displayedResults.length
                   ? `header-search-result-${activeIndex}`
                   : undefined
               }
@@ -1574,7 +1026,10 @@ function HeaderContent() {
                 <button
                   type="button"
                   onClick={() => {
-                    closeSearch({ clear: true });
+                    setQuery("");
+                    setActiveCategory("all");
+                    setRecordSearch(EMPTY_SEARCH);
+                    setSearchOpen(true);
                     searchInputRef.current?.focus();
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded-md text-sibs-faint transition hover:bg-sibs-surface-subtle hover:text-sibs-navy"
@@ -1590,11 +1045,12 @@ function HeaderContent() {
             <div
               id="header-global-search-results"
               role="listbox"
+              ref={searchResultsRef}
               className="fixed inset-x-3 top-[110px] sm:top-[70px] z-[9999] max-h-[80vh] overflow-hidden rounded-2xl border border-sibs-border-subtle bg-white p-3 shadow-2xl lg:absolute lg:inset-auto lg:left-0 lg:top-[calc(100%+10px)] lg:max-h-[540px] lg:w-[560px] lg:p-3.5 lg:shadow-2xl"
             >
               {isQueryEmpty ? (
                 <div className="space-y-4 max-h-[calc(100dvh-130px)] overflow-y-auto thin-scroll sm:max-h-[75vh] lg:max-h-[500px]">
-                  {recentProfiles.length > 0 ? (
+                  {employeeSearchAllowed && recentProfiles.length > 0 ? (
                     <div>
                       <div className="mb-2 flex items-center justify-between">
                         <span className="text-[10px] font-black uppercase tracking-wider text-sibs-muted">
@@ -1603,7 +1059,7 @@ function HeaderContent() {
                         <button
                           type="button"
                           onClick={() => {
-                            clearRecentProfilesFromStorage();
+                            clearRecentProfilesFromStorage(scope);
                             setRecentProfiles([]);
                           }}
                           className="text-[10px] font-bold text-sibs-orange hover:underline"
@@ -1647,7 +1103,7 @@ function HeaderContent() {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const updated = removeRecentProfileFromStorage(prof.sibsId);
+                                const updated = removeRecentProfileFromStorage(prof.sibsId, scope);
                                 setRecentProfiles(updated);
                               }}
                               className="flex h-7 w-7 items-center justify-center rounded-lg text-sibs-faint transition hover:bg-white hover:text-sibs-navy"
@@ -1703,7 +1159,7 @@ function HeaderContent() {
                     </div>
                   ) : null}
 
-                  <div>
+                  {QUICK_SEARCH_CATEGORIES.some(cat => allowedPaths.has(cat.path)) ? <div>
                     <div className="mb-2.5 flex items-center justify-between">
                       <span className="text-[10px] font-black uppercase tracking-wider text-sibs-muted">
                         Popular Quick Categories
@@ -1711,7 +1167,7 @@ function HeaderContent() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {QUICK_SEARCH_CATEGORIES.map((cat) => {
+                      {QUICK_SEARCH_CATEGORIES.filter(cat => allowedPaths.has(cat.path)).map((cat) => {
                         const Icon = cat.icon;
                         return (
                           <button
@@ -1736,67 +1192,25 @@ function HeaderContent() {
                         );
                       })}
                     </div>
-                  </div>
+                  </div> : <p className="px-2 py-4 text-xs text-sibs-muted">Search for any available HRIS page.</p>}
                 </div>
               ) : (
                 <div className="thin-scroll max-h-[500px] overflow-y-auto py-1">
-                  <div className="mb-2 flex items-center gap-1.5 border-b border-sibs-border pb-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveCategory("all");
-                        setActiveIndex(0);
-                      }}
-                      className={[
-                        "rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition",
-                        activeCategory === "all"
-                          ? "bg-sibs-navy text-white shadow-xs"
-                          : "bg-sibs-surface text-sibs-muted hover:bg-sibs-border-subtle hover:text-sibs-navy",
-                      ].join(" ")}
-                    >
-                      All ({allResults.length})
-                    </button>
-
-                    {employeeSearchAllowed ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveCategory("employees");
-                          setActiveIndex(0);
-                        }}
-                        className={[
-                          "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition",
-                          activeCategory === "employees"
-                            ? "bg-sibs-orange text-white shadow-xs"
-                            : "bg-sibs-surface text-sibs-muted hover:bg-sibs-border-subtle hover:text-sibs-navy",
-                        ].join(" ")}
-                      >
-                        Employees ({employeeResults.length})
+                  <div className="mb-2 flex items-center gap-1.5 overflow-x-auto border-b border-sibs-border pb-2">
+                    {categories.map(category => (
+                      <button key={category} type="button"
+                        onClick={() => { setActiveCategory(category); setActiveIndex(0); searchInputRef.current?.focus(); }}
+                        className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition ${effectiveCategory === category ? "bg-sibs-navy text-white shadow-xs" : "bg-sibs-surface text-sibs-muted hover:bg-sibs-border-subtle"}`}>
+                        {CATEGORY_LABELS[category]} ({resultsByCategory[category].length})
                       </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveCategory("modules");
-                        setActiveIndex(0);
-                      }}
-                      className={[
-                        "rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition",
-                        activeCategory === "modules"
-                          ? "bg-sibs-navy text-white shadow-xs"
-                          : "bg-sibs-surface text-sibs-muted hover:bg-sibs-border-subtle hover:text-sibs-navy",
-                      ].join(" ")}
-                    >
-                      Modules ({moduleResults.length})
-                    </button>
+                    ))}
                   </div>
 
                   {displayedResults.length > 0 ? (
                     <div className="divide-y divide-sibs-border">
                       {displayedResults.map((item, index) => (
                         <SearchResultButton
-                          key={item.type === "employee" ? `emp-${item.sibsId}` : `mod-${item.path}`}
+                          key={item.type === "employee" ? `emp-${item.sibsId}` : `${item.type}-${item.path}`}
                           item={item}
                           index={index}
                           active={activeIndex === index}
@@ -1815,15 +1229,16 @@ function HeaderContent() {
                     </div>
                   ) : null}
 
-                  {noResults || (displayedResults.length === 0 && !employeeLoading && query.trim().length >= 2) ? (
+                  {categoryLoading && <div role="status" className="flex items-center justify-center gap-2 py-4 text-xs text-sibs-muted"><Loader2 className="h-4 w-4 animate-spin text-sibs-orange" /> Searching HRIS records...</div>}
+                  {categoryFailures.length > 0 && <div role="status" className="mx-2 my-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[10px] text-amber-800">Unable to search {categoryFailures.map(category => CATEGORY_LABELS[category]).join(", ")}. Other results remain available. Edit your search or reopen to retry.</div>}
+                  {noResults ? (
                     <div className="px-5 py-8 text-center">
                       <Search className="mx-auto h-6 w-6 text-sibs-faint" />
                       <p className="mt-2 text-xs font-extrabold text-sibs-secondary">
                         No matching result
                       </p>
                       <p className="mt-1 text-[10px] leading-relaxed text-sibs-muted">
-                        Try a module name, employee name, SIBS ID, department, or
-                        account.
+                        Try a module, employee name, SiBS ID, job description, position, or account.
                       </p>
                     </div>
                   ) : null}
@@ -1984,7 +1399,7 @@ export default function Header({ persistent = false }) {
 
   return (
     <>
-      <HeaderContent />
+      <HeaderContent key={globalSearchScope(user)} />
       {hrSettingsTabs}
     </>
   );

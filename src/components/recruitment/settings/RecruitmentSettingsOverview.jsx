@@ -1,6 +1,7 @@
 import React from "react";
 import {
   CalendarDays,
+  BookOpen,
   ClipboardCheck,
   ClipboardList,
   FileCheck2,
@@ -48,6 +49,17 @@ const ACTIVE_SETTINGS = [
     badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
     iconClass: "bg-blue-50 text-blue-600",
     actionLabel: "Edit Interview Rubrics",
+  },
+  {
+    key: "Question Bank",
+    category: "Forms & Evaluation",
+    title: "Question Bank",
+    description: "Manage assessment questions, import drafts, and publish eligible questions for future CSR-Fit assessments.",
+    icon: BookOpen,
+    badge: "Active",
+    badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
+    iconClass: "bg-blue-50 text-blue-600",
+    actionLabel: "Manage Questions",
   },
   {
     key: "Orientation Deck & Knowledge Check",
@@ -105,7 +117,7 @@ const ROADMAP_SETTINGS = [
   },
 ];
 
-export default function RecruitmentSettingsOverview({ onSelectSetting }) {
+export default function RecruitmentSettingsOverview({ onSelectSetting, allowQuestionBank = false }) {
   const recruitmentSettings = useRecruitmentSettings();
   const finalInterviewCount = Number(recruitmentSettings?.activeFormsCount || 0);
 
@@ -113,7 +125,7 @@ export default function RecruitmentSettingsOverview({ onSelectSetting }) {
     <div className="space-y-6 font-jakarta">
       {/* Active Operational Modules Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-        {ACTIVE_SETTINGS.map((item) => {
+        {ACTIVE_SETTINGS.filter(item => item.key !== "Question Bank" || allowQuestionBank).map((item) => {
           const Icon = item.icon;
           const badgeText =
             item.metaKey === "finalInterview"

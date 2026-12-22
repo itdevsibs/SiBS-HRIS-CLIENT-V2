@@ -8,6 +8,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import api from '../../lib/axios/api-template';
+import { cefrRegister } from '../../lib/axios/cefrAssessmentClient';
 import CsrFitModuleJourney from '../../components/assessment/CsrFitModuleJourney';
 import PublicAssessmentDesktopOnly from '../../components/assessment/PublicAssessmentDesktopOnly';
 import { getPublicCsrFitResumeSession, rememberPublicCsrFitSession, forgetPublicCsrFitResumeSession } from '../../utils/assessment/csrFitResumeStorageClient';
@@ -41,6 +42,7 @@ async function publicAssessmentApiMounted() {
 
 function PublicCsrFitRegistrationPageContent() {
   const sessionPath = useHref('/public-assessment/session');
+  const cefrPath = useHref('/public-assessment/cefr');
   const assessmentTabRef = useRef(null);
   const [launchNotice, setLaunchNotice] = useState('');
   const [form, setForm] = useState(initial);
@@ -95,6 +97,19 @@ function PublicCsrFitRegistrationPageContent() {
         acceptPrivacy: form.acceptPrivacy,
       }, { withCredentials: true });
       if (data?.success === false) throw new Error(data.message || 'Unable to begin assessment.');
+
+      if (data?.cefrRequired) {
+        // A new candidate registers once. The CSR timer is not started until
+        // the separate CEFR attempt has been submitted and verified.
+        const state = await cefrRegister(form);
+        if (!Number.isSafeInteger(Number(state?.id)) || Number(state.id) <= 0) throw new Error('Unable to open your CEFR assessment.');
+        if (!assessmentTab || assessmentTab.closed) throw new Error('Your assessment is saved. Allow pop-ups and submit the same details to resume.');
+        assessmentTab.location.replace(new URL(cefrPath + '?attempt=' + encodeURIComponent(state.id), window.location.origin).href);
+        assessmentTabRef.current = assessmentTab;
+        setForm(initial);
+        setLaunchNotice('Your assessment opened in a new tab. Complete Step 1 (CEFR), then continue to Step 2 in the same tab.');
+        return;
+      }
 
       let nextToken = '';
       if (data?.existing) {
@@ -179,7 +194,7 @@ function PublicCsrFitRegistrationPageContent() {
             </div>
             <div className="min-w-0">
               <h1 className="text-lg font-extrabold leading-tight sm:text-xl">SiBS CSR-Fit Public Assessment</h1>
-              <p className="mt-1 text-[11px] font-semibold text-white/75">Public registration · 7 modules · Start assessment directly</p>
+              <p className="mt-1 text-[11px] font-semibold text-white/75">Public registration · 8 assessment steps · CEFR first</p>
             </div>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-[11px] font-semibold text-white/90">
@@ -195,7 +210,7 @@ function PublicCsrFitRegistrationPageContent() {
               <div className="min-w-0">
                 <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-[#ff5c28]">Before you begin</p>
                 <h2 id="public-assessment-heading" className="mt-1 text-xl font-extrabold tracking-tight text-[#082e53] sm:text-2xl">Prepare for your assessment</h2>
-                <p className="mt-2 text-[13px] leading-5 text-[#49647c]">Use a desktop or laptop computer to register and begin your seven-module assessment. Mobile devices are not supported.</p>
+                <p className="mt-2 text-[13px] leading-5 text-[#49647c]">Register once on a desktop or laptop. Start with the CEFR English Assessment (Step 1), then complete Steps 2–8 in order. Mobile devices are not supported.</p>
               </div>
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#bad2e8] bg-white px-3 py-2 text-[11px] font-extrabold text-[#082e53]">
                 <LockKeyhole size={15} aria-hidden="true" /> Public registration
@@ -205,7 +220,7 @@ function PublicCsrFitRegistrationPageContent() {
 
           {/* Single shared presentation component: arrow progress + first-module overview. */}
           <div className="bg-[#eff6fd] px-4 py-5 sm:px-7 sm:py-6">
-            <CsrFitModuleJourney preview showDetails compact />
+            <CsrFitModuleJourney preview showDetails compact cefrStage="pending" />
           </div>
 
           {/* Registration matches the candidate-verification section of the online welcome. */}
@@ -256,7 +271,7 @@ function PublicCsrFitRegistrationPageContent() {
                         onChange={event => set('acceptPrivacy', event.target.checked)}
                         className="mt-0.5 h-4 w-4 shrink-0 accent-[#ff5c28]"
                       />
-                      <span>I consent to SiBS processing my registration details and assessment responses for recruitment evaluation by authorized HR personnel.</span>
+                      <span>I consent to SiBS processing my registration details, CEFR and CSR-Fit assessment responses, and assessment activity for recruitment evaluation by authorized HR personnel.</span>
                     </label>
                   </div>
 

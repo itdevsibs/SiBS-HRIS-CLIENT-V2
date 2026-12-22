@@ -12,6 +12,8 @@ import TablePagination from "@/components/ui/TablePagination";
 import EmptyStatePanel from "@/components/ui/EmptyStatePanel";
 import DirectoryAvatarCircle from "@/components/ui/DirectoryAvatarCircle";
 import api from "@/lib/axios/api-template";
+import { captureManilaRefreshTime, formatManilaClockTime } from "@/lib/utils/time/hrisManilaClock";
+import { useHrisRefreshTime } from "@/hooks/useHrisManilaClock";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useUser } from "@/services/context/UserContext";
 import { canAccessPath } from "@/config/accessControl";
@@ -371,7 +373,10 @@ function InsightsSection({ section }) {
         if(controller.signal.aborted)return;
         if(r?.success!==true || !r.data)throw new Error("Invalid report response");
         setOptions(r.filters||null);
-        setState({loading:false,data:r.data,date:r.date,error:null,filterKey});
+        const verifiedAttendanceAt = section === "general" ? r.data?.time?.attendanceAsOf : r.data?.attendanceAsOf;
+        const attendanceRefreshStamp = Number.isFinite(Date.parse(verifiedAttendanceAt))
+          ? captureManilaRefreshTime() : null;
+        setState({loading:false,data:r.data,date:r.date,error:null,filterKey,attendanceRefreshStamp});
       } catch {
         if(!controller.signal.aborted)setState(old=>({...old,loading:false,error:live?"Report source unavailable. Automatic refresh will retry.":"Report source unavailable. Please refresh to retry."}));
       }
@@ -431,7 +436,9 @@ function InsightsSection({ section }) {
   const View = section === "general" ? General : section === "timekeeping" ? Timekeeping : Medical;
   const liveSection = section !== "medical";
   const attendanceAsOf = section === "general" ? visibleData?.time?.attendanceAsOf : visibleData?.attendanceAsOf;
-  const liveStamp = attendanceAsOf ? new Date(attendanceAsOf).toLocaleTimeString("en-PH",{timeZone:"Asia/Manila",hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true}) : null;
+  const attendanceVerified = Number.isFinite(Date.parse(attendanceAsOf));
+  const refreshedAt = useHrisRefreshTime(state.filterKey === filterKey ? state.attendanceRefreshStamp : null);
+  const liveStamp = attendanceVerified ? formatManilaClockTime(refreshedAt) : "";
   const tabs = getAllowedInsightsTabs(user);
 
   return (
@@ -446,9 +453,9 @@ function InsightsSection({ section }) {
       actions={
         <>
           {liveSection && (
-            <span className="inline-flex items-center gap-1.5 sibs-text-xs font-semibold text-sibs-muted" title={liveConnected ? "Kronos attendance observer connected" : "Automatic refresh every 15 seconds"}>
+            <span className="inline-flex items-center gap-1.5 sibs-text-xs font-semibold text-sibs-muted" title={`Last successful report refresh (SiBS HRIS time). ${liveConnected ? "Kronos attendance observer connected." : "Automatic refresh every 15 seconds."}`}>
               <span className={`h-2 w-2 rounded-full ${liveConnected && !state.error && liveStamp ? "bg-emerald-500" : "bg-amber-500"}`} />
-              {state.error ? "Sync delayed" : !liveStamp ? "Attendance awaiting verification" : liveConnected ? "Live updates" : "Auto-refresh"}{liveStamp && ` · ${liveStamp}`}
+              {state.error ? "Sync delayed" : !attendanceVerified ? "Attendance awaiting verification" : !liveStamp ? "Synchronizing HRIS time" : liveConnected ? "Live updates" : "Auto-refresh"}{liveStamp && ` · ${liveStamp} PHT`}
             </span>
           )}
           {state.date && <span className="sibs-text-xs font-semibold text-sibs-muted">{formatDate(state.date)} · PHT</span>}

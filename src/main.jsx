@@ -44,6 +44,7 @@ const PublicCsrFitRegistrationPage = lazyWithRetry(() =>
   import("./pages/recruitment/PublicCsrFitRegistrationPage.jsx")
 );
 // Public-only assessment exam; Candidate Pipeline keeps its own /online-assessment.
+const PublicCefrAssessmentPage = lazyWithRetry(() => import("./pages/recruitment/PublicCefrAssessmentPage.jsx"));
 const PublicCsrFitAssessmentPage = lazyWithRetry(() =>
   import("./pages/recruitment/PublicCsrFitAssessmentPage.jsx")
 );
@@ -208,6 +209,7 @@ export function StandalonePublicApp() {
           path="/public-assessment"
           element={<PublicCsrFitRegistrationPage />}
         />
+        <Route path="/public-assessment/cefr" element={<PublicCefrAssessmentPage />} />
         {/* Public applicants take the exam here, never via /online-assessment. */}
         <Route
           path="/public-assessment/session"

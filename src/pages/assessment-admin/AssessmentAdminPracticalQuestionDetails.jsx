@@ -47,7 +47,7 @@ export function AssessmentAdminCoachingVideoPreview() {
   </Section>;
 }
 
-function VoicemailPreview() {
+function VoicemailPreview({apiClient, bankApi}) {
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState({ loading: true, url: '', error: '' });
   useEffect(() => {
@@ -55,7 +55,7 @@ function VoicemailPreview() {
     let objectUrl = '';
     async function loadAudio() {
       try {
-        const response = await portalApi.get('/api/assessment-portal/questions/module6/voicemail', { responseType: 'blob', signal: controller.signal });
+        const response = await apiClient.get(`${bankApi}/module6/voicemail`, { responseType: 'blob', signal: controller.signal });
         if (controller.signal.aborted) return;
         if (!response.data?.size || !String(response.data.type).startsWith('audio/')) throw new Error('Invalid audio response');
         objectUrl = URL.createObjectURL(response.data);
@@ -73,7 +73,7 @@ function VoicemailPreview() {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [attempt]);
+  }, [attempt, apiClient, bankApi]);
 
   function retry() {
     setPreview({ loading: true, url: '', error: '' });
@@ -93,7 +93,7 @@ function VoicemailPreview() {
   </Section>;
 }
 
-export default function AssessmentAdminPracticalQuestionDetails({ question }) {
+export default function AssessmentAdminPracticalQuestionDetails({ question, apiClient = portalApi, bankApi = "/api/assessment-portal/questions" }) {
   const { module, stem, source, metadata = {} } = question;
   const details = metadata || {};
   if (module === 'module5') {
@@ -150,7 +150,7 @@ export default function AssessmentAdminPracticalQuestionDetails({ question }) {
   if (module === 'module6' && details.voicemail && source === 'ORIGINAL') {
     const voicemail = details.voicemail;
     return <div className="space-y-3">
-      <VoicemailPreview />
+      <VoicemailPreview apiClient={apiClient} bankApi={bankApi} />
       <Section title="Voicemail transcript" icon={FileText}><p className={valueClass}>{voicemail.script || missing}</p></Section>
       <Section title="Expected data entry" icon={CheckCircle2}>
         <Details items={(voicemail.fields || []).map(field => [field.label, field.answer])}/>

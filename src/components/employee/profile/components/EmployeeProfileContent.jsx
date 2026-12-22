@@ -4,6 +4,7 @@ import DocumentsSection from "../sections/DocumentsSection.jsx";
 import { FamilySection } from "../sections/FamilySection.jsx";
 import { NotesSection } from "../sections/NotesSection.jsx";
 import { PersonalSection } from "../sections/PersonalSection.jsx";
+import BlueBoxProfileSection from "../sections/BlueBoxProfileSection.jsx";
 import { SkillsSection } from "../sections/SkillsSection.jsx";
 import { TimelineSection } from "../sections/TimelineSection.jsx";
 
@@ -37,6 +38,10 @@ export default function EmployeeProfileContent({
     onSave,
     onCancel,
   };
+
+  if (activePrimary === "personal" && activeSubTab === "blue-box") {
+    return <BlueBoxProfileSection employee={employee} />;
+  }
 
   if (activePrimary === "personal") {
     return (

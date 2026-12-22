@@ -314,6 +314,7 @@ export default function AssessmentAdminApp() {
         {onInitialLoadSettled => <Routes>
           <Route path={`${ROOT}/dashboard`} element={<Navigate to={`${ROOT}/public-assessment`} replace/>}/>
           <Route path={`${ROOT}/public-assessment`} element={<PublicAssessmentApplicantsPage portalMode onUnauthorized={unauthorized} onInitialLoadSettled={onInitialLoadSettled}/>}/>
+          <Route path={`${ROOT}/cefr-assessment`} element={<Navigate to={`${ROOT}/public-assessment`} replace/>}/>
           <Route path={`${ROOT}/question-bank`} element={<AssessmentAdminQuestionBankPage onUnauthorized={unauthorized} onInitialLoadSettled={onInitialLoadSettled}/>}/>
           <Route path={`${ROOT}/users`} element={<AssessmentAdminUsersPage onUnauthorized={unauthorized} onInitialLoadSettled={onInitialLoadSettled}/>}/>
           <Route path="*" element={<Navigate to={`${ROOT}/public-assessment`} replace/>}/>

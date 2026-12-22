@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   Search,
@@ -18,6 +18,13 @@ import { getLeaves } from "../../lib/axios/getLeaves";
 import { getSelfAttendanceHolidays } from "../../lib/axios/getSelfAttendanceHolidays.js";
 import { attachSelfAttendanceApprovedLeaves, attachSelfAttendanceHolidays, buildSelfAttendanceCalendar, holidayTypeLabel } from "../../lib/utils/attendance/attendanceCalendarRows.js";
 import { socket } from "../../lib/axios/socket";
+import {
+  getManilaDisplayNow,
+  formatManilaClockTime,
+  getManilaClockStatus,
+  subscribeManilaClock,
+  syncManilaClock,
+} from "../../lib/utils/time/hrisManilaClock";
 import {
   usePagination,
   PaginationDateRangeFilter,
@@ -112,7 +119,7 @@ function getAttendanceCutoffDateRange(dateKey) {
     : { dateFrom: `${prefix}-16`, dateTo: `${prefix}-${String(lastDay).padStart(2, "0")}` };
 }
 
-function getAttendancePageDateRange(isEmployee, date = new Date()) {
+function getAttendancePageDateRange(isEmployee, date) {
   return isEmployee
     ? getAttendanceCutoffDateRange(getAttendanceManilaDateKey(date))
     : getAttendanceInitialDateRange(false, date);
@@ -827,6 +834,28 @@ function AttendanceApprovedLeaveDetails({ item }) {
 }
 
 export default function AttendanceTable() {
+  // Do not initialize attendance filters from a PC whose clock may be wrong.
+  // The header and table share this subscription / one network clock request.
+  const clockStatus = useSyncExternalStore(
+    subscribeManilaClock, getManilaClockStatus, () => "loading",
+  );
+  if (clockStatus !== "ready") return (
+    <section className="sibs-card flex min-h-[180px] flex-col items-center justify-center gap-3 rounded-2xl border border-sibs-border bg-white p-6 text-center" role="status">
+      {clockStatus === "unavailable" ? <>
+        <AlertCircle className="h-5 w-5 text-amber-600" />
+        <p className="text-sm font-semibold text-sibs-navy">Unable to synchronize SiBS HRIS time.</p>
+        <button type="button" onClick={() => void syncManilaClock()}
+          className="sibs-btn-secondary inline-flex items-center gap-2"><RotateCcw size={14} /> Retry</button>
+      </> : <>
+        <Loader2 className="h-5 w-5 animate-spin text-sibs-orange" />
+        <p className="text-sm font-semibold text-sibs-muted">Synchronizing SiBS HRIS time…</p>
+      </>}
+    </section>
+  );
+  return <SynchronizedAttendanceTable />;
+}
+
+function SynchronizedAttendanceTable() {
   const [attendance, setAttendance] = useState([]);
   const [completedAttendanceRangeKey, setCompletedAttendanceRangeKey] = useState("");
   const [calendarEvidence, setCalendarEvidence] = useState({
@@ -881,7 +910,7 @@ export default function AttendanceTable() {
 
   const [filtersInitialized, setFiltersInitialized] = useState(false);
   const [manualDateRange, setManualDateRange] = useState(false);
-  const [attendanceClock, setAttendanceClock] = useState(() => new Date());
+  const [attendanceClock, setAttendanceClock] = useState(getManilaDisplayNow);
   const countCacheRef = useRef(new Map());
   const countCheckedAtRef = useRef(new Map());
 
@@ -1091,25 +1120,28 @@ export default function AttendanceTable() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep automatic ranges current even when Attendance stays open overnight.
-  // Explicit historical selections are never changed by the clock.
+  // Keep cutoff and daily attendance classifications on HRIS time even
+  // if the PC clock changes, or a midnight/8 AM boundary passes.
+  // Manual ranges remain independent of the automatic cutoff.
   useEffect(() => {
+    let lastDay = getAttendanceManilaDateKey(attendanceClock);
+    let lastRange = getAttendancePageDateRange(employeeAttendanceView, attendanceClock);
     const tick = () => {
-      const now = new Date();
-      setAttendanceClock(previous => {
-        const before = getAttendancePageDateRange(employeeAttendanceView, previous);
-        const after = getAttendancePageDateRange(employeeAttendanceView, now);
-        return shouldSyncAttendanceDefaultRange(false, before, after) ? now : previous;
-      });
+      const now = getManilaDisplayNow();
+      if (!now) return;
+      const day = getAttendanceManilaDateKey(now);
+      const range = getAttendancePageDateRange(employeeAttendanceView, now);
+      if (day !== lastDay || shouldSyncAttendanceDefaultRange(false, lastRange, range)) {
+        lastDay = day;
+        lastRange = range;
+        setAttendanceClock(now);
+      }
     };
-    const timer = window.setInterval(tick, ATTENDANCE_LIVE_REFRESH_MS);
-    window.addEventListener("focus", tick);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", tick);
-      document.removeEventListener("visibilitychange", tick);
-    };
+    const unsubscribe = subscribeManilaClock(tick);
+    tick();
+    return unsubscribe;
+    // The current clock is read directly from the shared store after mounting.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [employeeAttendanceView]);
 
   useEffect(() => {
@@ -1430,7 +1462,7 @@ export default function AttendanceTable() {
     let cancelled = false;
     let requestInFlight = false;
     let queuedRealtimeRefresh = false;
-    let lastFallbackCheck = Date.now();
+    let lastFallbackCheck = performance.now();
     let hasConnectedOnce = socket.connected;
     let subscriptionConfirmed = false;
     setLiveState({ connected: false, syncedAt: null, delayed: false });
@@ -1470,7 +1502,7 @@ export default function AttendanceTable() {
     const syncAttendanceCount = (pageInfo, isBackgroundRefresh) => {
       if (pageInfo.total !== null && pageInfo.total !== undefined) {
         countCacheRef.current.set(countKey, Number(pageInfo.total));
-        countCheckedAtRef.current.set(countKey, Date.now());
+        countCheckedAtRef.current.set(countKey, performance.now());
         if (isBackgroundRefresh) {
           updateExactCount(pageInfo.total, pageInfo);
         }
@@ -1484,7 +1516,7 @@ export default function AttendanceTable() {
       }
 
       const recentlyChecked =
-        Date.now() - (countCheckedAtRef.current.get(countKey) || 0) <
+        performance.now() - (countCheckedAtRef.current.get(countKey) || 0) <
         ATTENDANCE_COUNT_REFRESH_MS;
       if (cached && typeof cached.then === "function") {
         cached.then((result) => {
@@ -1495,7 +1527,7 @@ export default function AttendanceTable() {
       if (recentlyChecked && typeof cached === "number") return;
 
       // Count only once per minute, not on every 5-second row update.
-      countCheckedAtRef.current.set(countKey, Date.now());
+      countCheckedAtRef.current.set(countKey, performance.now());
       const countPromise = getAttendanceCount(search, currentAccountFilter, {
         dateFrom,
         dateTo,
@@ -1577,7 +1609,8 @@ export default function AttendanceTable() {
           if (hasMore) throw new Error("Attendance period contains too many records to display completely.");
         }
         if (!isCurrentRequest()) return;
-        setLiveState(previous => ({ ...previous, syncedAt: Date.now(), delayed: false }));
+        const syncedAt = getManilaDisplayNow()?.getTime() ?? null;
+        setLiveState(previous => ({ ...previous, syncedAt, delayed: false }));
         // Keep an open detail view in sync with the same authorized tracker row.
         // Do not replace it with a different employee or another day's record.
         setSelectedEmployeeAttendance(previous => {
@@ -1661,7 +1694,7 @@ export default function AttendanceTable() {
     // Poll less frequently when the socket is connected; use the original
     // 5-second fallback if the socket is disconnected or cannot connect.
     const interval = window.setInterval(() => {
-      const now = Date.now();
+      const now = performance.now();
       // Personal attendance is a small, employee-scoped query. Keep it fresh
       // even when the company-wide observer misses a tracker outside its sample.
       const timeout = employeeAttendanceView
@@ -1676,7 +1709,7 @@ export default function AttendanceTable() {
 
     const handleVisibilityChange = () => {
       if (!document.hidden) {
-        lastFallbackCheck = Date.now();
+        lastFallbackCheck = performance.now();
         void fetchAttendance(true);
       }
     };
@@ -1828,7 +1861,7 @@ export default function AttendanceTable() {
             <span className="inline-flex items-center gap-1.5 sibs-text-xs font-semibold text-sibs-muted" role="status">
               <span className={`h-2 w-2 rounded-full ${liveState.connected && liveState.syncedAt && !liveState.delayed ? "bg-emerald-500" : "bg-amber-500"}`} />
               {liveState.delayed ? "Sync delayed" : !liveState.syncedAt ? "Synchronizing" : liveState.connected ? "Live updates" : "Auto-refresh"}
-              {liveState.syncedAt && ` · ${new Date(liveState.syncedAt).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true })} PHT`}
+              {liveState.syncedAt && ` · ${formatManilaClockTime(liveState.syncedAt)} PHT`}
             </span>
           </div>
           <p className="mt-1 sibs-text-xs 2xl:text-sm font-semibold text-sibs-muted">

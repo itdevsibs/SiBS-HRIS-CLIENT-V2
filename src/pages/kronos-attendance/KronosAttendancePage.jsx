@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 
 import Header from "../../components/layout/Header";
+import { captureManilaRefreshTime, formatManilaClockTime } from "@/lib/utils/time/hrisManilaClock";
+import { useHrisRefreshTime } from "@/hooks/useHrisManilaClock";
 import { useUser } from "../../services/context/UserContext";
 import { PageHeaderHero, TablePagination, DataCard, ResponsiveTableShell } from "@/components/ui";
 
@@ -143,14 +145,9 @@ function formatTime(value) {
   const timeOnlyMatch = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
 
   if (timeOnlyMatch) {
-    const date = new Date();
-
-    date.setHours(
-      Number(timeOnlyMatch[1]),
-      Number(timeOnlyMatch[2]),
-      Number(timeOnlyMatch[3] || 0),
-      0,
-    );
+    const [, hh, mm, ss = "00"] = timeOnlyMatch;
+    const date = new Date(`2000-01-01T${hh.padStart(2, "0")}:${mm}:${ss}+08:00`);
+    if (Number.isNaN(date.getTime())) return "—";
 
     return formatHrisTimeLocalized(date, "en-PH", {
       hour: "2-digit",
@@ -798,7 +795,8 @@ export default function KronosAttendancePage() {
   const [loading, setLoading] = useState(false);
   const [liveSyncing, setLiveSyncing] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
+  const [lastRefreshStamp, setLastRefreshStamp] = useState(null);
+  const lastUpdatedAt = useHrisRefreshTime(lastRefreshStamp);
   const [openDropdown, setOpenDropdown] = useState("");
   const [openCalendar, setOpenCalendar] = useState("");
 
@@ -1016,7 +1014,7 @@ export default function KronosAttendancePage() {
       setDateTo(result.selectedDateTo || nextDateTo || "");
       setDepartmentFilter(result.selectedDepartment || nextDepartment || "All");
       setAccountFilter(result.selectedAccount || nextAccount || "All");
-      setLastUpdatedAt(new Date());
+      setLastRefreshStamp(captureManilaRefreshTime());
       setLoadError("");
 
       savePageState({
@@ -1355,12 +1353,7 @@ export default function KronosAttendancePage() {
                 {lastUpdatedAt ? (
                   <span className="sibs-text-micro font-extrabold text-sibs-muted">
                     Updated{" "}
-                    {formatHrisTimeLocalized(lastUpdatedAt, "en-PH", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      second: "2-digit",
-                      hour12: true,
-                    })}
+                    {formatManilaClockTime(lastUpdatedAt)} PHT
                   </span>
                 ) : null}
               </div>

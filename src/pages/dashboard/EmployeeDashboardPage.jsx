@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 
 import Header from "../../components/layout/Header";
+import { getManilaDisplayNow, syncManilaClock } from "@/lib/utils/time/hrisManilaClock";
+import { useHrisClockSnapshot, useHrisClockStatus, useHrisClockMinute } from "@/hooks/useHrisManilaClock";
 import EmployeeDashboardSkeleton from "../../components/Dashboard/EmployeeDashboard/EmployeeDashboardSkeleton";
 import { ModalShell } from "../../components/ui";
 const ResignationModal = lazy(() => import("../../components/modals/resignation/ResignationModal"));
@@ -38,8 +40,6 @@ import { getMyResignationStatus } from "../../lib/axios/getMyResignationStatus.j
 import {
   cleanDashboardText,
   formatDashboardDate,
-  formatPhtDate,
-  formatPhtTime,
   getAttendanceSummaryFromResponses,
   getDashboardAnnouncements,
   getDashboardHolidays,
@@ -191,15 +191,7 @@ function formatLeaveValue(value) {
 }
 
 function EmployeeDashboardLiveClock() {
-  const [clockNow, setClockNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setClockNow(new Date());
-    }, 1_000);
-
-    return () => window.clearInterval(timer);
-  }, []);
+  const clock = useHrisClockSnapshot();
 
   return (
     <div className="w-full shrink-0 rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-center backdrop-blur-sm sm:w-[200px] 2xl:w-[220px] md:text-right">
@@ -208,22 +200,37 @@ function EmployeeDashboardLiveClock() {
         Current Time (PHT)
       </div>
       <p className="font-heading mt-0.5 text-xl 2xl:text-2xl font-bold tabular-nums tracking-tight text-white">
-        {formatPhtTime(clockNow)}
+        {clock.time || "--:--:--"}
       </p>
       <p className="mt-0.5 sibs-text-micro font-semibold text-slate-300">
-        {formatPhtDate(clockNow)}
+        {clock.date || "Synchronizing HRIS time…"}
       </p>
     </div>
   );
 }
 
 export default function EmployeeDashboardPage() {
+  const status = useHrisClockStatus();
+  const { user } = useUser() || {};
+  // Preserve the dashboard’s original authentication/role redirect while waiting for time.
+  if (user?.role !== "employee") return <SynchronizedEmployeeDashboard />;
+  if (status === "unavailable") return <div className="sibs-dashboard-shell"><Header />
+    <main className="sibs-dashboard-main-wide"><section role="status" className="sibs-card rounded-xl border border-sibs-border bg-white p-6 text-center">
+      <p className="text-sm font-semibold text-sibs-navy">Unable to synchronize SiBS HRIS time.</p>
+      <button type="button" className="sibs-btn-secondary mt-3" onClick={() => void syncManilaClock()}>Retry</button>
+    </section></main></div>;
+  if (status !== "ready") return <EmployeeDashboardSkeleton />;
+  return <SynchronizedEmployeeDashboard />;
+}
+
+function SynchronizedEmployeeDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, loading, isSwitchingRole = false } = useUser() || {};
   const { ADMIN_ROLES } = useAdmin();
 
-  const [now, setNow] = useState(() => new Date());
+  const minuteEpoch = useHrisClockMinute();
+  const now = useMemo(() => new Date(minuteEpoch), [minuteEpoch]);
   const [sourceStore, setSourceStore] = useState({});
   const activeControllerRef = useRef(null);
   const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
@@ -258,14 +265,6 @@ export default function EmployeeDashboardPage() {
       navigate("/login", { replace: true });
     }
   }, [user, loading, isSwitchingRole, navigate, ADMIN_ROLES]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(new Date());
-    }, 60_000);
-
-    return () => window.clearInterval(timer);
-  }, []);
 
   const refreshMyResignationStatus = useCallback(
     async ({ showLoading = true } = {}) => {
@@ -446,7 +445,7 @@ export default function EmployeeDashboardPage() {
     const controller = new AbortController();
     activeControllerRef.current = controller;
     let cancelled = false;
-    const requestNow = new Date();
+    const requestNow = getManilaDisplayNow();
 
     function applySettledSource(key, outcome) {
       if (cancelled || controller.signal.aborted || outcome?.aborted) return;
@@ -500,7 +499,7 @@ export default function EmployeeDashboardPage() {
 
       const outcome = await fetchEmployeeDashboardSource(key, {
         sibsId: authProfile.sibsId,
-        now: new Date(),
+        now: getManilaDisplayNow(),
         signal,
       });
 

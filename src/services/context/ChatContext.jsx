@@ -293,6 +293,8 @@ export function ChatProvider({ children }) {
 
   const [conversations, setConversations] = useState([]);
   const [conversationsLoading, setConversationsLoading] = useState(false);
+  const [conversationsLoaded, setConversationsLoaded] = useState(false);
+  const [conversationsLoadError, setConversationsLoadError] = useState("");
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -371,6 +373,8 @@ export function ChatProvider({ children }) {
     setActiveConversationId(null);
     setConversations([]);
     setConversationsLoading(false);
+    setConversationsLoaded(false);
+    setConversationsLoadError("");
     setMessages([]);
     setMessagesLoading(false);
     setHasMoreMessages(false);
@@ -766,6 +770,8 @@ export function ChatProvider({ children }) {
         setConversations((current) =>
           sameChatSnapshot(current, visibleConversations) ? current : visibleConversations,
         );
+        setConversationsLoaded(true);
+        setConversationsLoadError("");
 
         // Cross-instance fallback: the conversations endpoint also carries the
         // current DB-backed typing state. This makes local <-> production
@@ -824,11 +830,13 @@ export function ChatProvider({ children }) {
       return visibleConversations;
     } catch (requestError) {
       if (isCurrentSession(session)) {
-        setError(
-          requestError?.response?.data?.message ||
+        const message = requestError?.code === "ECONNABORTED" || requestError?.code === "ETIMEDOUT"
+          ? "Chat is taking longer than expected. Please retry."
+          : requestError?.response?.data?.message ||
             requestError?.message ||
-            "Unable to load SiBS Chat conversations.",
-        );
+            "Unable to load SiBS Chat conversations.";
+        setConversationsLoadError(message);
+        setError(message);
       }
       return [];
     } finally {
@@ -2056,6 +2064,8 @@ export function ChatProvider({ children }) {
       chatAllowed,
       conversations,
       conversationsLoading,
+      conversationsLoaded,
+      conversationsLoadError,
       activeConversationId,
       activeConversation,
       messages,
@@ -2098,6 +2108,8 @@ export function ChatProvider({ children }) {
       addGroupMembers,
       conversations,
       conversationsLoading,
+      conversationsLoaded,
+      conversationsLoadError,
       currentSibsId,
       chatAllowed,
       dismissMembershipNotice,

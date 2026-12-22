@@ -13,7 +13,7 @@ import {
   UserRound,
   UserRoundCheck,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import {
   getEmployee,
@@ -823,6 +823,8 @@ export default function EmployeeTable({
 }) {
   const { user } = useUser();
   const navigate = useNavigate();
+  const location = useLocation();
+  const globalSearchAccount = new URLSearchParams(location.search).get("globalSearchAccount")?.trim() || "";
   const canRequestFilters = canRequestEmployeeFilters(user);
 
   const tableScrollRef = useRef(null);
@@ -833,7 +835,7 @@ export default function EmployeeTable({
   const [employees, setEmployees] = useState([]);
   const [loadError, setLoadError] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
-  const [accountFilters, setAccountFilters] = useState([]);
+  const [accountFilters, setAccountFilters] = useState(() => canRequestFilters && globalSearchAccount ? [globalSearchAccount] : []);
   const [departmentOptions, setDepartmentOptions] = useState([]);
   const [accountOptions, setAccountOptions] = useState([]);
   const [employeeAccess, setEmployeeAccess] = useState(null);
@@ -936,6 +938,17 @@ export default function EmployeeTable({
     pagination,
     setPagination,
   } = usePagination(ENTITY);
+
+  useEffect(() => {
+    if (!canRequestFilters || !globalSearchAccount) return;
+    setDepartmentFilter("All");
+    setAccountFilters([globalSearchAccount]);
+    loadedAccountOptionsKeyRef.current = "";
+    setSearch?.("");
+    setSearchInput?.("");
+    setPage?.(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key, globalSearchAccount, canRequestFilters]);
 
   const safePagination = useMemo(
     () => ({
