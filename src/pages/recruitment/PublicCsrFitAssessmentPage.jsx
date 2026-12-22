@@ -546,7 +546,7 @@ function PublicCsrFitAssessmentPageContent(){
         data?.status==='IN_PROGRESS'?<>
       {/* Show the module journey only between modules, never while answering a timed exam. */}
       {showingModuleInstructions && <div className="mt-5">
-        <CsrFitModuleJourney activeModule={activeModule} moduleOneCount={bank.module1?.length} moduleLimits={(data.modules || []).length === 7 ? data.modules.map(m => Math.round(m.durationMs / 60000)) : CSR_FIT_MODULE_LIMITS} showDetails compact />
+        <CsrFitModuleJourney cefrStage={data.cefrCompleted ? "complete" : null} activeModule={activeModule} moduleOneCount={bank.module1?.length} moduleLimits={(data.modules || []).length === 7 ? data.modules.map(m => Math.round(m.durationMs / 60000)) : CSR_FIT_MODULE_LIMITS} showDetails compact />
       </div>}
       {showingModuleInstructions?<CsrFitModuleInstructions key={activeModule} moduleNumber={activeModule} moduleOneCount={bank.module1?.length}
         moduleLimits={(data.modules || []).length === 7 ? data.modules.map(m => Math.round(m.durationMs / 60000)) : CSR_FIT_MODULE_LIMITS}

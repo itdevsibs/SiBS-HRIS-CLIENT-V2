@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useHrisClockSecond } from "@/hooks/useHrisManilaClock";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -418,7 +419,7 @@ function HelpdeskTicketModal({ conversation, ticket, loading, busy, error,
   const resolver = safeText(ticket?.resolvedBySibsId);
   const resolverName = resolver ? (conversation.members || []).find((member) => safeText(member.sibsId) === resolver)?.displayName || `SiBS ID ${resolver}` : "—";
   const nextRotationAt = ticket?.assignmentDeadlineAt ? Date.parse(ticket.assignmentDeadlineAt) : NaN;
-  const [now, setNow] = useState(Date.now);
+  const now = useHrisClockSecond();
   const [previousTicketStatus, setPreviousTicketStatus] = useState(ticketStatus);
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmSpam, setConfirmSpam] = useState(false);
@@ -440,12 +441,6 @@ function HelpdeskTicketModal({ conversation, ticket, loading, busy, error,
     }
   }
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (!document.hidden) setNow(Date.now());
-    }, 1_000);
-    return () => window.clearInterval(id);
-  }, []);
   useEffect(() => {
     if (confirmationOpen || !confirmationTriggerRef.current) return;
     const trigger = confirmationTriggerRef.current;
@@ -500,7 +495,7 @@ function HelpdeskTicketModal({ conversation, ticket, loading, busy, error,
           <p className="sibs-modal-section-subtitle tabular-nums">
             {assignedSibsId ? `SiBS ID: ${assignedSibsId} · Automatic assignment` : "Waiting for an eligible support agent"}
           </p>
-          {Number.isFinite(nextRotationAt) && ["OPEN", "IN_PROGRESS", "PENDING"].includes(ticket.status) && (
+          {Number.isFinite(now) && Number.isFinite(nextRotationAt) && ["OPEN", "IN_PROGRESS", "PENDING"].includes(ticket.status) && (
             <p className="mt-1 text-[11px] font-bold text-amber-700">
               {nextRotationAt > now
                 ? `Automatic reassignment in ${formatElapsed(Math.ceil((nextRotationAt - now) / 1_000))} if pending`
@@ -896,7 +891,7 @@ export default function HelpdeskSupportPage({ category = "IT" }) {
   const [ticketLoading, setTicketLoading] = useState(false);
   const [ticketError, setTicketError] = useState("");
   const [ticketBusy, setTicketBusy] = useState(false);
-  const [clockNow, setClockNow] = useState(Date.now());
+  const clockNow = useHrisClockSecond();
   const detailControllerRef = useRef(null);
 
   useEffect(() => {
@@ -909,15 +904,6 @@ export default function HelpdeskSupportPage({ category = "IT" }) {
     }
     const timeout = window.setTimeout(() => setEntrySkeletonVisible(false), 350);
     return () => window.clearTimeout(timeout);
-  }, []);
-
-  // Update visible open-case waiting durations every second without additional API requests.
-  // Elapsed time is always calculated from the first actual message (postedAt).
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      if (!document.hidden) setClockNow(Date.now());
-    }, 1_000);
-    return () => window.clearInterval(interval);
   }, []);
 
   const loadAccess = useCallback(async ({ signal, quiet = false } = {}) => {

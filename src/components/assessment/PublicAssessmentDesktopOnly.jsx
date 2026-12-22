@@ -3,7 +3,7 @@ import { Monitor, ShieldCheck, Smartphone } from 'lucide-react';
 import { isAssessmentDesktopUnavailable } from './assessmentDevicePolicy';
 
 /** Keep the registration and the emailed assessment link off phones/tablets. */
-export default function PublicAssessmentDesktopOnly({ children }) {
+export default function PublicAssessmentDesktopOnly({ children, assessmentName = "SiBS CSR-Fit Assessment", assessmentDescription = "Public CSR-Fit registration and the seven-module assessment are not available on mobile phones or tablets." }) {
   const [desktopUnavailable, setDesktopUnavailable] = useState(() => isAssessmentDesktopUnavailable());
 
   useEffect(() => {
@@ -34,7 +34,7 @@ export default function PublicAssessmentDesktopOnly({ children }) {
         <header className="flex items-center justify-between gap-3 bg-[#082e53] px-6 py-5 text-white">
           <div className="flex items-center gap-3">
             <img src={`${import.meta.env.BASE_URL}SiBSLogoNavy.png`} className="h-12 w-24 rounded-lg bg-white object-contain p-1.5" alt="SiBS" />
-            <div><p className="text-sm font-extrabold">SiBS CSR-Fit Assessment</p><p className="mt-0.5 text-[11px] text-white/70">Secure public assessment</p></div>
+            <div><p className="text-sm font-extrabold">{assessmentName}</p><p className="mt-0.5 text-[11px] text-white/70">Secure public assessment</p></div>
           </div>
           <ShieldCheck size={20} className="shrink-0 text-white/80" aria-hidden="true" />
         </header>
@@ -44,7 +44,7 @@ export default function PublicAssessmentDesktopOnly({ children }) {
           </div>
           <h1 id="assessment-desktop-title" className="mt-5 text-xl font-extrabold text-[#082e53]">Desktop or laptop required</h1>
           <p className="mt-3 text-sm leading-6 text-[#49647c]">
-            Public CSR-Fit registration and the seven-module assessment are not available on mobile phones or tablets.
+            {assessmentDescription}
             Please open this page on a desktop or laptop computer with a keyboard, and use a browser window at least 1024 pixels wide.
           </p>
           <div className="mt-5 flex items-center justify-center gap-2 rounded-lg border border-[#d5e3ef] bg-[#f6faff] px-4 py-3 text-left text-xs text-[#49647c]">

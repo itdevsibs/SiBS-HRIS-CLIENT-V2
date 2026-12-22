@@ -11,6 +11,8 @@ import {
   UserRoundCheck,
 } from "lucide-react";
 
+import { useLocation } from "react-router-dom";
+
 import Header from "../../components/layout/Header";
 const ChwcpTable = React.lazy(() => import("../../components/tables/employees/ChwcpTable"));
 import EmployeeTable from "../../components/tables/employees/EmployeeTable";
@@ -60,6 +62,8 @@ function getAnimationStyle(delay = 0) {
 
 
 export default function EmployeesPage() {
+  const location = useLocation();
+  const globalSearchAccount = new URLSearchParams(location.search).get("globalSearchAccount")?.trim() || "";
   const {
     setSearch,
     setSearchInput,
@@ -159,7 +163,7 @@ export default function EmployeesPage() {
       setSearch?.("");
       setSearchInput?.("");
 
-      const savedState = sessionStorage.getItem(EMPLOYEE_STATE_KEY);
+      const savedState = globalSearchAccount ? null : sessionStorage.getItem(EMPLOYEE_STATE_KEY);
 
       if (savedState) {
         const parsed = JSON.parse(savedState);
@@ -175,6 +179,16 @@ export default function EmployeesPage() {
     // This restoration intentionally runs once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!globalSearchAccount) return;
+    setActiveEmployeeTab("Employees");
+    setSearch?.("");
+    setSearchInput?.("");
+    setPage?.(1);
+    // Apply each new navigation once, without resetting manual filters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key, globalSearchAccount]);
 
   function handleTabChange(tabLabel) {
     if (tabLabel === activeEmployeeTab) return;

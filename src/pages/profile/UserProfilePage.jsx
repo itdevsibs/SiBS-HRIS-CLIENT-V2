@@ -437,7 +437,7 @@ export default function UserProfilePage() {
         ? { primary: "CHWCP", secondary: "Coverage" }
         : getActiveProfileLabel(activeTab);
   const activeSectionSupportsSave =
-    activePrimary === "personal" ||
+    (activePrimary === "personal" && activeSubTab !== "blue-box") ||
     Boolean(getStructuredProfileSection(activePrimary));
 
   const visibleTabs = useMemo(() => {

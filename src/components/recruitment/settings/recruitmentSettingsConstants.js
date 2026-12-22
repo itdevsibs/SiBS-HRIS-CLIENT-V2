@@ -1,5 +1,6 @@
 import {
   LayoutGrid,
+  BookOpen,
   CalendarDays,
   ClipboardCheck,
   ClipboardList,
@@ -7,6 +8,12 @@ import {
   ListChecks,
   ShieldCheck,
 } from "lucide-react";
+
+import { getRawAdminAccess } from "../../../config/accessControl";
+
+export function canViewRecruitmentQuestionBank(user) {
+  return user?.tokenType === "admin" && [1, 2, 3, 7].includes(getRawAdminAccess(user));
+}
 
 export const RECRUITMENT_TABS = [
   {
@@ -32,6 +39,12 @@ export const RECRUITMENT_TABS = [
     label: "Interview Forms",
     icon: ClipboardCheck,
     subpanel: "interview-forms",
+  },
+  {
+    key: "Question Bank",
+    label: "Question Bank",
+    icon: BookOpen,
+    subpanel: "question-bank",
   },
   {
     key: "Orientation Deck & Knowledge Check",

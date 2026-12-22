@@ -1,4 +1,5 @@
 import api from "./api-template";
+import { getManilaDisplayNow } from "../utils/time/hrisManilaClock";
 import {
   deriveCohortProgressionFunnel,
   deriveTrainerSummaries,
@@ -166,12 +167,13 @@ export function buildFallbackQdsBootstrap() {
       trainerSummaries,
       trainees,
     },
-    generatedAt: new Date().toISOString(),
+    generatedAt: getManilaDisplayNow()?.toISOString() || null,
+    isFallback: true,
   };
 }
 
 export async function getQdsDashboardBootstrap({ forceRefresh = false } = {}) {
-  const now = Date.now();
+  const now = performance.now();
   if (!forceRefresh && cachedBootstrap && now - cacheTimestamp < CACHE_TTL_MS) {
     return cachedBootstrap;
   }

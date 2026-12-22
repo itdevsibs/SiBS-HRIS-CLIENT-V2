@@ -1,18 +1,25 @@
-import React, { useCallback, useEffect, useMemo } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import RecruitmentSettingsHero from "../../components/recruitment/settings/RecruitmentSettingsHero";
 import RecruitmentSettingsOverview from "../../components/recruitment/settings/RecruitmentSettingsOverview";
 import RecruitmentSettingsPanelRouter from "../../components/recruitment/settings/RecruitmentSettingsPanelRouter";
 import RecruitmentSettingsTabs from "../../components/recruitment/settings/RecruitmentSettingsTabs";
-import { RECRUITMENT_TABS } from "../../components/recruitment/settings/recruitmentSettingsConstants";
+import { RECRUITMENT_TABS, canViewRecruitmentQuestionBank } from "../../components/recruitment/settings/recruitmentSettingsConstants";
 import UpdateHeadcountsPanel from "../../components/recruitment/settings/headcounts/UpdateHeadcountsPanel";
 import Header from "../../components/layout/Header";
 import PageHeaderHero from "@/components/ui/PageHeaderHero";
 import { useRecruitmentSettingsPage } from "../../hooks/recruitmentSettings/useRecruitmentSettingsPage";
 import { useRecruitmentSettings } from "../../services/context/RecruitmentSettingsContext";
 
+import { useUser } from "../../services/context/UserContext";
+import questionBankApi, { RECRUITMENT_QUESTION_BANK_API } from "../../lib/axios/recruitmentQuestionBankApi";
+import PageFallback from "../../components/ui/PageFallback";
+
+const QuestionBank = lazy(() => import("../assessment-admin/AssessmentAdminQuestionBankPage"));
+
 const SUBPANEL_MAP = {
+  "question-bank": "Question Bank",
   headcounts: "Update Headcounts",
   "screening-forms": "Application Screening Questionnaires",
   "interview-forms": "Final Interview Form",
@@ -22,6 +29,7 @@ const SUBPANEL_MAP = {
 };
 
 const REVERSE_SUBPANEL_MAP = {
+  "Question Bank": "/settings/recruitment/question-bank",
   "Update Headcounts": "/settings/recruitment/headcounts",
   "Application Screening Questionnaires": "/settings/recruitment/screening-forms",
   "Final Interview Form": "/settings/recruitment/interview-forms",
@@ -31,6 +39,10 @@ const REVERSE_SUBPANEL_MAP = {
 };
 
 const SETTING_META = {
+  "Question Bank": {
+    title: "Question Bank",
+    description: "Manage questions for the Public CSR-Fit Assessment.",
+  },
   "Update Headcounts": {
     title: "Headcount Targets",
     description:
@@ -79,6 +91,8 @@ const SETTING_META = {
 };
 
 export default function RecruitmentSettingsPage({ subpanel: propSubpanel }) {
+  const { user } = useUser() || {};
+  const allowQuestionBank = canViewRecruitmentQuestionBank(user);
   const navigate = useNavigate();
   const params = useParams();
   const [searchParams] = useSearchParams();
@@ -137,6 +151,8 @@ export default function RecruitmentSettingsPage({ subpanel: propSubpanel }) {
   );
 
   const isOverview = activeTab === "Overview";
+  const isQuestionBank = activeTab === "Question Bank";
+  const navigation = <RecruitmentSettingsTabs activeTab={activeTab} onTabChange={handleTabChange} />;
   const activeMeta = SETTING_META[activeTab] || null;
 
   useEffect(() => {
@@ -163,6 +179,23 @@ export default function RecruitmentSettingsPage({ subpanel: propSubpanel }) {
         className="sibs-dashboard-main-wide"
       >
         <div className="mx-auto flex min-h-full w-full max-w-[1700px] flex-col gap-4 sm:gap-5">
+          {isQuestionBank ? (
+            allowQuestionBank ? (
+              <Suspense fallback={<>{navigation}<PageFallback /></>}>
+                <QuestionBank key={String(user?.username || user?.sibsId || "") + ":" + String(user?.adminAccess)}
+                  embedded navigation={navigation}
+                  apiClient={questionBankApi} bankApi={RECRUITMENT_QUESTION_BANK_API} />
+              </Suspense>
+            ) : (
+              <>
+                <PageHeaderHero kicker="Settings / Recruitment" title="Question Bank" />
+                {navigation}
+                <section role="alert" className="sibs-card rounded-2xl border border-sibs-border bg-white p-5 text-sm text-sibs-navy">
+                  Question Bank requires Talent Acquisition, HR, HR Admin, or Super Admin access.
+                </section>
+              </>
+            )
+          ) : <>
           {/* Match the shared page header on these settings pages. */}
           {isOverview ? (
             <RecruitmentSettingsHero />
@@ -190,14 +223,12 @@ export default function RecruitmentSettingsPage({ subpanel: propSubpanel }) {
           )}
 
           {/* Persistent Horizontal Module Tabs */}
-          <RecruitmentSettingsTabs
-            activeTab={activeTab}
-            onTabChange={handleTabChange}
-          />
+          {navigation}
 
           {isOverview ? (
             <RecruitmentSettingsOverview
               onSelectSetting={handleSelectSetting}
+              allowQuestionBank={allowQuestionBank}
             />
           ) : (
             <section
@@ -210,6 +241,7 @@ export default function RecruitmentSettingsPage({ subpanel: propSubpanel }) {
               />
             </section>
           )}
+          </>}
         </div>
       </main>
     </div>

@@ -1,4 +1,5 @@
 import api from "./api-template";
+import { currentHrisCacheScope } from "./hrisQueryCache";
 
 function cleanText(value) {
   return String(value ?? "").trim();
@@ -56,13 +57,83 @@ export async function getChatParticipants(query = "", limit = 0) {
   return response.data?.data || [];
 }
 
+// All three Helpdesk consumers share the same authenticated response. The
+// request belongs to the session, not to the window which first opened it.
+const HELPDESK_ACCESS_TTL_MS = 15_000;
+let helpdeskAccessEntry = null;
+
+function clearHelpdeskAccess() {
+  const previous = helpdeskAccessEntry;
+  helpdeskAccessEntry = null;
+  previous?.controller.abort();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("sibs-auth-logout-start", clearHelpdeskAccess);
+  window.addEventListener("sibs:auth:logout", clearHelpdeskAccess);
+  import.meta.hot?.dispose(() => {
+    window.removeEventListener("sibs-auth-logout-start", clearHelpdeskAccess);
+    window.removeEventListener("sibs:auth:logout", clearHelpdeskAccess);
+    clearHelpdeskAccess();
+  });
+}
+
+function waitForHelpdeskAccess(promise, signal) {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason || new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => {
+      signal.removeEventListener("abort", onAbort);
+    });
+  });
+}
+
+async function getHelpdeskAccessPayload(signal) {
+  signal?.throwIfAborted();
+  const scope = currentHrisCacheScope();
+  if (helpdeskAccessEntry && helpdeskAccessEntry.scope !== scope) clearHelpdeskAccess();
+
+  // Until HRIS knows the authenticated identity, do not share or cache scope.
+  if (!scope) {
+    const response = await api.get("/chat/helpdesk/support-access", {
+      signal, timeout: 15_000, skipInFlightDeduplication: true,
+    });
+    return response.data?.data;
+  }
+
+  let entry = helpdeskAccessEntry;
+  if (!entry || (!entry.pending && Date.now() - entry.fetchedAt >= HELPDESK_ACCESS_TTL_MS)) {
+    entry = { scope, controller: new AbortController(), pending: true, fetchedAt: 0 };
+    helpdeskAccessEntry = entry;
+    entry.promise = api.get("/chat/helpdesk/support-access", {
+      signal: entry.controller.signal, timeout: 15_000, skipInFlightDeduplication: true,
+    }).then((response) => {
+      if (helpdeskAccessEntry !== entry || currentHrisCacheScope() !== scope) {
+        throw new Error("Helpdesk session changed. Please try again.");
+      }
+      const payload = response.data?.data;
+      if (!payload || !Array.isArray(payload.categories) || !Array.isArray(payload.requestableCategories)) {
+        throw new Error("Helpdesk permissions are unavailable. Please check the HRIS Server.");
+      }
+      entry.fetchedAt = Date.now();
+      return payload;
+    }).catch((error) => {
+      if (helpdeskAccessEntry === entry) helpdeskAccessEntry = null;
+      throw error;
+    }).finally(() => { entry.pending = false; });
+  }
+
+  return waitForHelpdeskAccess(entry.promise, signal);
+}
+
 /**
  * Verified Helpdesk support access and available office filters for the active
  * Admin/Employee view. Permissions are enforced by the server, never by UI filters.
  */
 export async function getChatHelpdeskSupportScope({ signal } = {}) {
-  const response = await api.get("/chat/helpdesk/support-access", { signal });
-  const scope = response.data?.data || {};
+  const scope = await getHelpdeskAccessPayload(signal) || {};
   return {
     categories: Array.isArray(scope.categories) ? scope.categories : [],
     locationsByCategory:
@@ -74,48 +145,26 @@ export async function getChatHelpdeskSupportScope({ signal } = {}) {
   };
 }
 
-const HELPDESK_REQUEST_ACCESS_TTL_MS = 60_000;
-let helpdeskRequestAccessCache = null;
-let helpdeskRequestAccessInFlight = null;
-
 /**
- * Fetch both requestable helpdesk categories and site options in one call,
- * sharing in-flight requests and caching briefly per session.
+ * Use the same authenticated GET/cache as the support sidebar and dashboard.
+ * Do not share a caller-owned AbortSignal or a global permissions result.
+ * The session-scoped request isolates caller cancellation and logout.
  */
 export async function getChatHelpdeskRequestAccess({ signal } = {}) {
-  if (
-    helpdeskRequestAccessCache &&
-    Date.now() - helpdeskRequestAccessCache.fetchedAt < HELPDESK_REQUEST_ACCESS_TTL_MS
-  ) {
-    return helpdeskRequestAccessCache.data;
+  const scope = await getHelpdeskAccessPayload(signal);
+  const categories = scope?.requestableCategories;
+  if (!Array.isArray(categories)) {
+    throw new Error("Helpdesk request permissions are unavailable. Update the HRIS Server.");
   }
-
-  if (!helpdeskRequestAccessInFlight) {
-    helpdeskRequestAccessInFlight = api
-      .get("/chat/helpdesk/support-access", { signal })
-      .then((response) => {
-        const categories = response.data?.data?.requestableCategories;
-        if (!Array.isArray(categories)) {
-          throw new Error("Helpdesk request permissions are unavailable. Update the HRIS Server.");
-        }
-        const options = response.data?.data?.requestSiteOptions;
-        const data = {
-          requestableCategories: categories.filter(
-            (category) => category === "IT" || category === "TA_HR",
-          ),
-          requestSiteOptions: Array.isArray(options)
-            ? options.filter((site) => site === "Davao" || site === "Tagum")
-            : [],
-        };
-        helpdeskRequestAccessCache = { fetchedAt: Date.now(), data };
-        return data;
-      })
-      .finally(() => {
-        helpdeskRequestAccessInFlight = null;
-      });
-  }
-
-  return helpdeskRequestAccessInFlight;
+  const options = scope?.requestSiteOptions;
+  return {
+    requestableCategories: categories.filter(
+      (category) => category === "IT" || category === "TA_HR",
+    ),
+    requestSiteOptions: Array.isArray(options)
+      ? options.filter((site) => site === "Davao" || site === "Tagum")
+      : [],
+  };
 }
 
 /**
@@ -168,8 +217,11 @@ export async function updateHelpdeskTicketStatus(conversationId, status, reason 
 }
 
 export async function getChatConversations() {
-  const response = await api.get("/chat/conversations");
-  return response.data?.data || [];
+  const response = await api.get("/chat/conversations", { timeout: 20_000 });
+  if (!Array.isArray(response.data?.data)) {
+    throw new Error("SiBS Chat returned an invalid conversation list.");
+  }
+  return response.data.data;
 }
 
 export async function createPrivateChat(sibsId) {

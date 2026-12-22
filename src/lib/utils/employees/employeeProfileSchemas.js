@@ -31,6 +31,7 @@ export const PROFILE_TABS = [
       { key: "personal.contact", label: "Contact" },
       { key: "personal.address", label: "Address" },
       { key: "personal.ids", label: "Government IDs" },
+      { key: "personal.blue-box", label: "Blue Box Status" },
     ],
   },
   {

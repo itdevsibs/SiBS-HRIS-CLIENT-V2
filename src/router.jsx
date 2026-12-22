@@ -77,6 +77,7 @@ const PublicJobDescriptionPage = lazyWithRetry(() => import("./pages/recruitment
 const FinalInterviewForms = lazyWithRetry(() => import("./components/recruitment/forms/FinalInterviewForms"));
 const CsrFitAssessmentPage = lazyWithRetry(() => import("./pages/recruitment/CsrFitAssessmentPage.jsx"));
 const PublicCsrFitRegistrationPage = lazyWithRetry(() => import("./pages/recruitment/PublicCsrFitRegistrationPage.jsx"));
+const PublicCefrAssessmentPage = lazyWithRetry(() => import("./pages/recruitment/PublicCefrAssessmentPage.jsx"));
 const PublicCsrFitAssessmentPage = lazyWithRetry(() => import("./pages/recruitment/PublicCsrFitAssessmentPage.jsx"));
 const PublicAssessmentApplicantsPage = lazyWithRetry(() => import("./pages/recruitment/PublicAssessmentApplicantsPage.jsx"));
 
@@ -184,6 +185,7 @@ function PublicApplicationRoutes() {
 
       <Route path="/public-assessment" element={<PublicCsrFitRegistrationPage />} />
       <Route path="/public-assessment/session" element={<PublicCsrFitAssessmentPage />} />
+      <Route path="/public-assessment/cefr" element={<PublicCefrAssessmentPage />} />
       <Route path="/online-assessment" element={<CsrFitAssessmentPage />} />
 
       {/* Keep old public application links working. */}
@@ -226,6 +228,7 @@ function MainApplicationRoutes() {
 
       <Route path="/public-assessment" element={<PublicCsrFitRegistrationPage />} />
       <Route path="/public-assessment/session" element={<PublicCsrFitAssessmentPage />} />
+      <Route path="/public-assessment/cefr" element={<PublicCefrAssessmentPage />} />
 
       {/* Public CSR-Fit battery. Keep Job Evaluation on the private Final Interview route. */}
       <Route

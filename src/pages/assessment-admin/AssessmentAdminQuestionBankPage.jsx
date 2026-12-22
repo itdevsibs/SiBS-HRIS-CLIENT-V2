@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, BookOpen, CheckCircle2, ClipboardList, FileClock, FilePlus2, FileText, FolderOpen, Headphones, Keyboard, MessagesSquare, Monitor, Plus, RefreshCw, Upload, UploadCloud, X } from 'lucide-react';
+import { AlertCircle, BookOpen, CheckCircle2, ClipboardList, FileText, FolderOpen, Headphones, Keyboard, MessagesSquare, Monitor, Plus, RefreshCw, Upload, UploadCloud, X } from 'lucide-react';
 import portalApi from '../../lib/assessment-admin/portalApi';
 import ModalShell from '../../components/ui/ModalShell';
 import TablePagination from '../../components/ui/TablePagination';
@@ -38,6 +38,11 @@ const secondary = 'inline-flex min-h-9 items-center justify-center gap-2 rounded
 const statusTone = {DRAFT:'border-orange-200 bg-orange-50 text-orange-800',PUBLISHED:'border-emerald-200 bg-emerald-50 text-emerald-800',EXCLUDED:'border-slate-200 bg-slate-50 text-slate-600'};
 const getError = error => error?.response?.data?.message || 'Unable to complete the request. Please try again.';
 const BANK_API = '/api/assessment-portal/questions';
+const BANK_UPDATE_KEY = 'sibs:question-bank:updated';
+function announceBankUpdate() {
+  // Signal only: no questions, answers, identity or credentials in browser storage.
+  try { window.localStorage.setItem(BANK_UPDATE_KEY, `${Date.now()}:${Math.random()}`); } catch { /* Focus refresh still works. */ }
+}
 // The admin API supplies the multi-select key for the original coaching item.
 // Keep the existing single-answer behavior for other modules.
 function isCorrectOption(question, key) {
@@ -59,7 +64,7 @@ function QuestionStatus({status, table = false}) {
 
 // Resolve the creator only when reviewing a saved question; never substitute
 // the currently signed-in employee for a different creator.
-function QuestionCreator({question}) {
+function QuestionCreator({question, apiClient, bankApi}) {
   const [displayName, setDisplayName] = useState('');
   const [accessLabel, setAccessLabel] = useState('');
   const { id, module, createdBy, publishedBy } = question;
@@ -68,7 +73,7 @@ function QuestionCreator({question}) {
     const controller = new AbortController();
     setDisplayName('');
     setAccessLabel('');
-    portalApi.get(`${BANK_API}/${encodeURIComponent(id)}/creator`, {
+    apiClient.get(`${bankApi}/${encodeURIComponent(id)}/creator`, {
       params: { module }, signal: controller.signal,
     }).then(response => {
       const creator = response.data?.data;
@@ -78,7 +83,7 @@ function QuestionCreator({question}) {
       }
     }).catch(() => { /* Preserve the stored SiBS ID if name lookup is unavailable. */ });
     return () => controller.abort();
-  }, [id, module, createdBy]);
+  }, [id, module, createdBy, apiClient, bankApi]);
   return (
     <div className="space-y-1 text-xs text-sibs-muted">
       <p>Created By <strong className="font-bold">SiBS ID: {createdBy}{displayName ? ` - ${displayName.toUpperCase()}` : ''}</strong></p>
@@ -88,7 +93,7 @@ function QuestionCreator({question}) {
   );
 }
 
-export default function AssessmentAdminQuestionBankPage({onUnauthorized, onInitialLoadSettled}) {
+export default function AssessmentAdminQuestionBankPage({onUnauthorized, onInitialLoadSettled, apiClient = portalApi, bankApi = BANK_API, navigation, embedded = false}) {
   const [bank,setBank] = useState(null);
   const [loading,setLoading] = useState(true);
   const [initialLoadSettled,setInitialLoadSettled] = useState(false);
@@ -110,23 +115,62 @@ export default function AssessmentAdminQuestionBankPage({onUnauthorized, onIniti
   const [publishing,setPublishing] = useState(null);
   const [working,setWorking] = useState(false);
   const [modalError,setModalError] = useState('');
-  const load = useCallback(async signal => {
-    setLoading(true);setError('');
+  const mountedRef = useRef(false);
+  const loadController = useRef(null);
+  const load = useCallback(async ({background = false} = {}) => {
+    if (!mountedRef.current) return;
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    if (!background) setLoading(true);
     try {
-      const response = await portalApi.get(BANK_API,{signal});
+      const response = await apiClient.get(bankApi,{signal:controller.signal});
       if (!Array.isArray(response.data?.data?.items)) throw new Error('Invalid question bank response.');
-      if (!signal?.aborted) setBank(response.data.data);
+      if (controller.signal.aborted || !mountedRef.current) return;
+      const nextBank = response.data.data;
+      setBank(nextBank);setError('');
+      setView(previous=>previous ? nextBank.items.find(q=>q.module===previous.module&&String(q.id)===String(previous.id))||null : null);
     } catch (failure) {
-      if (signal?.aborted) return;
-      if ([401,403].includes(failure?.response?.status)) onUnauthorized?.();
-      else {setBank(null);setError(getError(failure));}
-    } finally {if (!signal?.aborted) {setInitialLoadSettled(true);setLoading(false);}}
-  },[onUnauthorized]);
+      if (controller.signal.aborted || !mountedRef.current) return;
+      const denied = [401,403].includes(failure?.response?.status);
+      if (denied) {
+        setBank(null);setView(null);setPublishing(null);setForm(null);setImportState(null);
+        if (onUnauthorized) onUnauthorized();
+        else setError(getError(failure));
+      } else {
+        if (!background) setBank(null);
+        setError(getError(failure));
+      }
+    } finally {
+      if (!controller.signal.aborted && mountedRef.current) {
+        loadController.current = null;
+        setInitialLoadSettled(true);setLoading(false);
+      }
+    }
+  },[apiClient,bankApi,onUnauthorized]);
   useEffect(() => {
+    mountedRef.current = true;
     const controller = new AbortController();
     // A replayed StrictMode effect is cleaned up before its microtask runs.
-    queueMicrotask(() => { if (!controller.signal.aborted) void load(controller.signal); });
-    return () => controller.abort();
+    queueMicrotask(() => { if (!controller.signal.aborted) void load(); });
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible' && !loadController.current) void load({background:true});
+    };
+    const refreshAfterUpdate = event => {
+      if (event.key === BANK_UPDATE_KEY) void load({background:true});
+    };
+    window.addEventListener('focus', refreshVisible);
+    window.addEventListener('storage', refreshAfterUpdate);
+    document.addEventListener('visibilitychange', refreshVisible);
+    // Changes made from another device become visible while reviewing the bank.
+    const interval = window.setInterval(refreshVisible, 30000);
+    return () => {
+      mountedRef.current = false;controller.abort();loadController.current?.abort();loadController.current=null;
+      window.removeEventListener('focus', refreshVisible);
+      window.removeEventListener('storage', refreshAfterUpdate);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      window.clearInterval(interval);
+    };
   }, [load]);
   useLayoutEffect(() => {
     if (initialLoadSettled) onInitialLoadSettled?.();
@@ -166,21 +210,21 @@ export default function AssessmentAdminQuestionBankPage({onUnauthorized, onIniti
     }
     setWorking(true);setModalError('');setMessage('');
     try {
-      await portalApi.post(BANK_API,form);
+      await apiClient.post(bankApi,form);
       setModule(form.module);setForm(null);setStatus('DRAFT');setSearchInput('');setSearch('');setCategory('');setPage(1);
       setMessage('Question saved as a draft. It must be published before it can appear in a new public assessment.');
-      await load();
-    } catch(failure) {if(failure?.response?.status===401)onUnauthorized?.();else setModalError(getError(failure));}
+      announceBankUpdate();await load();
+    } catch(failure) {if(failure?.response?.status===401&&onUnauthorized)onUnauthorized();else setModalError(getError(failure));}
     finally {setWorking(false);}
   }
   async function publish() {
     if(working||!publishing)return;
     setWorking(true);setModalError('');setMessage('');
     try {
-      await portalApi.post(`${BANK_API}/${publishing.id}/publish`,{module:publishing.module});
+      await apiClient.post(`${bankApi}/${publishing.id}/publish`,{module:publishing.module});
       setModule(publishing.module);setPublishing(null);setView(null);setStatus('PUBLISHED');setSearchInput('');setSearch('');setCategory('');setPage(1);
-      setMessage('Question published. It is now eligible for future public assessment draws.');await load();
-    } catch(failure) {if(failure?.response?.status===401)onUnauthorized?.();else setModalError(getError(failure));}
+      setMessage('Question published. It is now eligible for future public assessment draws.');announceBankUpdate();await load();
+    } catch(failure) {if(failure?.response?.status===401&&onUnauthorized)onUnauthorized();else setModalError(getError(failure));}
     finally {setWorking(false);}
   }
   function selectDocument(file){
@@ -194,19 +238,19 @@ export default function AssessmentAdminQuestionBankPage({onUnauthorized, onIniti
     setWorking(true);setModalError('');
     try{
       let response;
-      if(upload){if(!importState.file)throw new Error('Choose a document.');const body=new FormData();body.append('file',importState.file);body.append('defaultModule',importState.defaultModule);response=await portalApi.post(`${BANK_API}/import/preview`,body,{timeout:45000});}
-      else response=await portalApi.post(`${BANK_API}/import/validate`,{text:importState.text,defaultModule:importState.defaultModule},{timeout:45000});
+      if(upload){if(!importState.file)throw new Error('Choose a document.');const body=new FormData();body.append('file',importState.file);body.append('defaultModule',importState.defaultModule);response=await apiClient.post(`${bankApi}/import/preview`,body,{timeout:45000});}
+      else response=await apiClient.post(`${bankApi}/import/validate`,{text:importState.text,defaultModule:importState.defaultModule},{timeout:45000});
       const data=response.data.data;setImportState(s=>({...s,text:upload?data.text:s.text,preview:data,validatedText:upload?data.text:s.text,validatedModule:s.defaultModule}));
-    }catch(failure){if(failure?.response?.status===401)onUnauthorized?.();else setModalError(failure.response?getError(failure):failure.message||getError(failure));}finally{setWorking(false);}
+    }catch(failure){if(failure?.response?.status===401&&onUnauthorized)onUnauthorized();else setModalError(failure.response?getError(failure):failure.message||getError(failure));}finally{setWorking(false);}
   }
-  async function saveImport(){if(working||!importState?.preview?.items?.length||importState.preview.errors.length||importState.text!==importState.validatedText||importState.defaultModule!==importState.validatedModule)return;setWorking(true);setModalError('');try{const result=await portalApi.post(`${BANK_API}/import`,{text:importState.text,defaultModule:importState.defaultModule},{timeout:60000});const importedModules=MODULE_KEYS.filter(key=>result.data.data.items?.some(item=>item.module===key));setImportState(null);setModule(importedModules.includes(module)?module:(importedModules[0]||module));setCategory('');setSearchInput('');setSearch('');setStatus('DRAFT');setPage(1);setMessage(`${result.data.data.count} questions/tasks imported as drafts.${importedModules.length>1?' Switch module tabs to review the other imported drafts.':''}`);await load();}catch(failure){if(failure?.response?.status===401)onUnauthorized?.();else setModalError(getError(failure));}finally{setWorking(false);}}
+  async function saveImport(){if(working||!importState?.preview?.items?.length||importState.preview.errors.length||importState.text!==importState.validatedText||importState.defaultModule!==importState.validatedModule)return;setWorking(true);setModalError('');try{const result=await apiClient.post(`${bankApi}/import`,{text:importState.text,defaultModule:importState.defaultModule},{timeout:60000});const importedModules=MODULE_KEYS.filter(key=>result.data.data.items?.some(item=>item.module===key));setImportState(null);setModule(importedModules.includes(module)?module:(importedModules[0]||module));setCategory('');setSearchInput('');setSearch('');setStatus('DRAFT');setPage(1);setMessage(`${result.data.data.count} questions/tasks imported as drafts.${importedModules.length>1?' Switch module tabs to review the other imported drafts.':''}`);announceBankUpdate();await load();}catch(failure){if(failure?.response?.status===401&&onUnauthorized)onUnauthorized();else setModalError(getError(failure));}finally{setWorking(false);}}
   const importReady=Boolean(importState?.preview?.items?.length&&!importState.preview.errors.length&&importState.text===importState.validatedText&&importState.defaultModule===importState.validatedModule);
   // Use the HRIS page skeleton only for the initial load; preserve open forms and filters on refresh.
-  if (loading && !initialLoadSettled) return onInitialLoadSettled ? null : <PageFallback />;
-  return <div className="w-full px-1 py-1 font-jakarta text-sibs-navy">
+  if (loading && !initialLoadSettled) return onInitialLoadSettled ? null : <>{navigation}<PageFallback /></>;
+  return <div className={`w-full min-w-0 font-jakarta text-sibs-navy ${embedded ? "" : "px-1 py-1"}`}>
     <div className="mx-auto flex w-full max-w-[1700px] flex-col gap-4 sm:gap-5">
     <PageHeaderHero
-      kicker="Assessment Administration"
+      kicker={embedded ? "Settings / Recruitment" : "Assessment Administration"}
       title="Question Bank"
       description="Manage questions for the Public CSR-Fit Assessment."
       actions={<div className="flex flex-wrap items-center gap-2">
@@ -214,21 +258,7 @@ export default function AssessmentAdminQuestionBankPage({onUnauthorized, onIniti
         <button type="button" className="sibs-btn-primary inline-flex items-center gap-2 disabled:opacity-50" disabled={!bank||loading||working} onClick={()=>{setForm(emptyForm(module||'module1'));setModalError('');setMessage('');}}><Plus size={15}/> Add Question</button>
       </div>}
     />
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Selected module question totals">
-      {[
-        [BookOpen, 'Original questions', items.filter(q=>q.source==='ORIGINAL').length],
-        [FilePlus2, 'Added questions', items.filter(q=>q.source==='CUSTOM').length],
-        [FileClock, 'Draft questions', items.filter(q=>q.status==='DRAFT').length],
-        [CheckCircle2, 'Published questions', items.filter(q=>q.status==='PUBLISHED').length],
-      ].map(([Icon,label,count])=><div key={label} className="flex items-center gap-3 rounded-xl border border-sibs-border bg-white px-4 py-3.5 shadow-sm">
-        <div className="shrink-0 rounded-lg bg-[#ecf3fa] p-2.5 text-sibs-navy"><Icon size={19}/></div>
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold text-sibs-secondary">{label}</p>
-          <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-sibs-navy">{bank?count:'—'}</p>
-          <p className="text-[10px] text-sibs-muted">{moduleLabel(module)} records</p>
-        </div>
-      </div>)}
-    </div>
+    {navigation}
     <section className="sibs-page-card-in sibs-card relative z-[10] flex flex-col overflow-hidden rounded-[14px] border border-sibs-border bg-white shadow-xs font-jakarta" aria-label="Question directory">
       <div className="border-b border-sibs-border p-4 sm:p-5 2xl:p-6">
         <div className="flex flex-col gap-0.5">
@@ -288,7 +318,7 @@ export default function AssessmentAdminQuestionBankPage({onUnauthorized, onIniti
         </div>
       </div>
       <div className="flex flex-1 flex-col p-4 sm:p-5 2xl:p-6">
-        {error&&<div role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"><AlertCircle size={15}/>{error}</div>}
+        {error&&<div role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"><AlertCircle size={15}/>{error}<button type="button" className="ml-auto shrink-0 font-bold underline" onClick={()=>void load()}>Retry</button></div>}
         {message&&<div role="status" className="mb-3 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800"><CheckCircle2 size={15}/>{message}</div>}
         <div className="flex flex-1 flex-col overflow-hidden rounded-[14px] border border-sibs-border bg-white shadow-xs">
           <StatusFilterTabs tabs={tabs} activeValue={status} onChange={value=>{setStatus(value);setPage(1);}} layoutId="assessmentQuestionBankTabIndicator"/>
@@ -360,7 +390,7 @@ export default function AssessmentAdminQuestionBankPage({onUnauthorized, onIniti
         <p className="text-xs text-sibs-muted">Drafts are not included in candidate assessments.</p>
       </form>
     </ModalShell>}
-    {view&&!publishing&&<ModalShell open onClose={close} closeOnBackdrop={false} title={`${view.module==='module5'?'Passage': ['module4','module6'].includes(view.module)?'Task':'Question'} #${view.id}`} subtitle={`${moduleLabel(view.module)} · ${view.category}`} icon={BookOpen} maxWidth={['module3','module4','module5','module6'].includes(view.module)?"max-w-[820px]":"max-w-[720px]"} autoDetectDirty={false} footer={view.status==='DRAFT'&&bank?.canPublish&&bank?.publishable?.includes(view.module)?<button type="button" className="sibs-modal-btn-primary" onClick={()=>{setPublishing(view);setModalError('');}}>Publish Question</button>:null}><div className="space-y-3"><QuestionStatus status={view.status}/>{view.module==='module3'&&view.source==='ORIGINAL'&&Number(view.id)===1&&<AssessmentAdminCoachingVideoPreview/>}{['module4','module5','module6'].includes(view.module)?<AssessmentAdminPracticalQuestionDetails key={`${view.module}:${view.id}`} question={view}/>:<><p className="whitespace-pre-wrap break-words text-sm font-extrabold">{view.stem}</p>{view.options?.map(o=><div key={o.key} className={`rounded-lg border p-3 text-xs ${isCorrectOption(view, o.key)?'border-emerald-200 bg-emerald-50 text-emerald-800':'border-sibs-border bg-white'}`}><strong>{o.key}. </strong>{o.text}{isCorrectOption(view, o.key)&&<span className="ml-2 font-bold">✓ Correct answer</span>}</div>)}{view.metadata?.title&&<p className="text-xs font-bold">Title: {view.metadata.title}</p>}{view.metadata?.pillar&&<div className="rounded-lg border border-sibs-border p-3 text-xs"><p>Section: {view.metadata.section} · Pillar: {view.metadata.pillar}</p><p>Scoring: {Object.entries(view.metadata.scores||{}).map(([k,v])=>`${k}: ${v}`).join(' · ')}</p></div>}{view.metadata?.instructions&&<p className="whitespace-pre-wrap break-words rounded-lg border border-sibs-border p-3 text-xs">{view.metadata.instructions}</p>}</>}{view.status==='DRAFT'&&!bank?.publishable?.includes(view.module)&&<p className="text-xs font-semibold text-orange-700">Draft only — media/simulation validation required.</p>}{view.createdBy&&<QuestionCreator key={`${view.module}:${view.id}:${view.createdBy}`} question={view}/>}</div></ModalShell>}
+    {view&&!publishing&&<ModalShell open onClose={close} closeOnBackdrop={false} title={`${view.module==='module5'?'Passage': ['module4','module6'].includes(view.module)?'Task':'Question'} #${view.id}`} subtitle={`${moduleLabel(view.module)} · ${view.category}`} icon={BookOpen} maxWidth={['module3','module4','module5','module6'].includes(view.module)?"max-w-[820px]":"max-w-[720px]"} autoDetectDirty={false} footer={view.status==='DRAFT'&&bank?.canPublish&&bank?.publishable?.includes(view.module)?<button type="button" className="sibs-modal-btn-primary" onClick={()=>{setPublishing(view);setModalError('');}}>Publish Question</button>:null}><div className="space-y-3"><QuestionStatus status={view.status}/>{view.module==='module3'&&view.source==='ORIGINAL'&&Number(view.id)===1&&<AssessmentAdminCoachingVideoPreview/>}{['module4','module5','module6'].includes(view.module)?<AssessmentAdminPracticalQuestionDetails key={`${view.module}:${view.id}`} question={view} apiClient={apiClient} bankApi={bankApi}/>:<><p className="whitespace-pre-wrap break-words text-sm font-extrabold">{view.stem}</p>{view.options?.map(o=><div key={o.key} className={`rounded-lg border p-3 text-xs ${isCorrectOption(view, o.key)?'border-emerald-200 bg-emerald-50 text-emerald-800':'border-sibs-border bg-white'}`}><strong>{o.key}. </strong>{o.text}{isCorrectOption(view, o.key)&&<span className="ml-2 font-bold">✓ Correct answer</span>}</div>)}{view.metadata?.title&&<p className="text-xs font-bold">Title: {view.metadata.title}</p>}{view.metadata?.pillar&&<div className="rounded-lg border border-sibs-border p-3 text-xs"><p>Section: {view.metadata.section} · Pillar: {view.metadata.pillar}</p><p>Scoring: {Object.entries(view.metadata.scores||{}).map(([k,v])=>`${k}: ${v}`).join(' · ')}</p></div>}{view.metadata?.instructions&&<p className="whitespace-pre-wrap break-words rounded-lg border border-sibs-border p-3 text-xs">{view.metadata.instructions}</p>}</>}{view.status==='DRAFT'&&!bank?.publishable?.includes(view.module)&&<p className="text-xs font-semibold text-orange-700">Draft only — media/simulation validation required.</p>}{view.createdBy&&<QuestionCreator key={`${view.module}:${view.id}:${view.createdBy}`} question={view} apiClient={apiClient} bankApi={bankApi}/>}</div></ModalShell>}
     {publishing&&<ModalShell open onClose={close} title="Publish Question?" subtitle={`Question #${publishing.id}`} icon={CheckCircle2} maxWidth="max-w-[520px]" autoDetectDirty={false} closeDisabled={working} closeOnBackdrop={false} footer={<><button type="button" disabled={working} className="sibs-modal-btn-secondary" onClick={()=>{setPublishing(null);setModalError('');}}>Cancel</button><button type="button" disabled={working} className="sibs-modal-btn-primary" onClick={()=>void publish()}>{working?'Publishing…':'Confirm Publish'}</button></>}><p className="text-sm leading-relaxed">Confirm the question and its correct answer have been reviewed. Published questions are immutable and eligible for future public assessment draws. Existing attempts will not change.</p>{modalError&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{modalError}</p>}</ModalShell>}
     {importState&&<ModalShell open onClose={close} title="Import Questions" subtitle="PDF or Word document · review before saving" icon={Upload} maxWidth="max-w-[900px]" closeDisabled={working} closeOnBackdrop={false} isDirty={Boolean(importState.text)} footer={<><button type="button" disabled={working} className="sibs-modal-btn-secondary" onClick={close}>Cancel</button><button type="button" disabled={working||!importReady} className="sibs-modal-btn-primary" onClick={()=>void saveImport()}>{working?'Processing…':'Save All Drafts'}</button></>}><div className="space-y-4">
       {modalError&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{modalError}</p>}

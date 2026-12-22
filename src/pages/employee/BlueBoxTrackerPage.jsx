@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import DirectoryAvatarCircle from "@/components/ui/DirectoryAvatarCircle";
 import Header from "@/components/layout/Header";
+import StatusModal from "@/components/modals/StatusModal";
+import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import {
   DataCard, DatePicker, MetricCard, MetricGrid, MetricCardSkeleton, ModalShell,
   PageHeaderHero, ResponsiveTableShell, SearchInput, SearchSubmitButton,
@@ -153,10 +155,18 @@ export default function BlueBoxTrackerPage() {
   const [active, setActive] = useState(null);
   const [form, setForm] = useState({ status: "pending", remarks: "", releaseDate: "" });
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(null);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const detailRequest = useRef(0);
+
+  // A release date correction is a real change even when status and remarks match.
+  const hasChanges = Boolean(active) && (
+    form.status !== active.status ||
+    form.remarks.trim() !== (active.remarks || "").trim() ||
+    (form.status === "released" && form.releaseDate !== dateInputValue(active.issuedAt))
+  );
 
   useEffect(() => {
     let live = true;
@@ -187,6 +197,7 @@ export default function BlueBoxTrackerPage() {
 
   const openDetails = row => {
     const id = ++detailRequest.current;
+    setSaved(null);
     setActive(row);
     setForm({ status: row.status, remarks: row.remarks || "", releaseDate: dateInputValue(row.issuedAt) });
     setHistory([]);
@@ -212,7 +223,7 @@ export default function BlueBoxTrackerPage() {
     setPage(1);
   };
   const save = async () => {
-    if (saving || !active) return;
+    if (saving || !active || !hasChanges) return;
     if (form.status === "released" && !form.releaseDate) {
       setHistoryError("Select the actual release date before marking this Blue Box as Released.");
       return;
@@ -220,11 +231,22 @@ export default function BlueBoxTrackerPage() {
     setSaving(true);
     setHistoryError("");
     try {
-      await api.put(`${ENDPOINT}/${encodeURIComponent(active.sibsId)}`,
+      const { data } = await api.put(`${ENDPOINT}/${encodeURIComponent(active.sibsId)}`,
         { status: form.status, remarks: form.remarks, releaseDate: form.status === "released" ? form.releaseDate : null }, { headers: WRITE_HEADERS });
+      if (data?.success !== true) {
+        throw new Error(data?.message || "The server did not confirm the Blue Box update.");
+      }
+      // Close the details only after the server confirms the write (or no-op).
+      // Present feedback independently of the detail modal's open state.
       detailRequest.current++;
       setActive(null);
       setRevision(value => value + 1);
+      setSaved({
+        title: data.unchanged === true ? "Blue Box Record Up to Date" : "Blue Box Saved Successfully",
+        message: data.unchanged === true
+          ? "The Blue Box record is already up to date."
+          : `Blue Box status for ${active.employeeName || active.sibsId} was saved successfully as ${labelFor(form.status)}.`,
+      });
     } catch (e) {
       setHistoryError(errorText(e));
     } finally {
@@ -429,15 +451,22 @@ export default function BlueBoxTrackerPage() {
               Close
             </button>
             <button type="button" className="sibs-btn-primary" onClick={save}
-              disabled={saving || (active && form.status === active.status &&
-                form.remarks.trim() === (active.remarks || "").trim())}>
+              disabled={saving || !hasChanges}>
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
               {saving ? "Saving…" : "Save Changes"}
             </button>
           </>
         }
       >
-        {active && (
+        {saving ? (
+          <div className="flex min-h-[240px] items-center justify-center rounded-2xl border border-sibs-border bg-white">
+            <SiBSDataLoader
+              title="Saving Blue Box record…"
+              description="Recording your release status and remarks."
+              note="Please keep this window open until saving is complete."
+            />
+          </div>
+        ) : active && (
           <div className="space-y-4">
             <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
               <div className="sibs-card flex min-w-0 items-center gap-4 rounded-2xl border border-sibs-border bg-white p-4 sm:p-5">
@@ -608,6 +637,17 @@ export default function BlueBoxTrackerPage() {
           </div>
         )}
       </ModalShell>
+      <StatusModal
+        open={!!saved}
+        type="success"
+        section="Blue Box Tracker"
+        title={saved?.title}
+        message={saved?.message}
+        confirmLabel="OK"
+        onClose={() => setSaved(null)}
+        onConfirm={() => setSaved(null)}
+        initialFocus="dialog"
+      />
     </div>
   );
 }

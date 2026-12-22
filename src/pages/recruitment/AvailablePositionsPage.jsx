@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useLocation } from "react-router-dom";
 import Header from "../../components/layout/Header";
 import { useUser } from "../../services/context/UserContext";
 import { ConfirmModal, PageHeaderHero } from "@/components/ui";
@@ -419,6 +420,11 @@ function mergeAvailablePositionApprovalRequests(positions = [], requests = []) {
 
 export default function AvailablePositionsPage() {
   const mainRef = useRef(null);
+  const positionLoadSequence = useRef(0);
+  const location = useLocation();
+  const globalSearchParams = new URLSearchParams(location.search);
+  const globalSearchPosition = globalSearchParams.get("globalSearch")?.trim() || "";
+  const globalSearchLookup = globalSearchParams.get("globalSearchLookup")?.trim() || globalSearchPosition;
 
   const { user } = useUser();
 
@@ -454,7 +460,7 @@ export default function AvailablePositionsPage() {
 
   const [loadError, setLoadError] = useState("");
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(globalSearchPosition);
 
   const [statusFilter, setStatusFilter] = useState("All");
 
@@ -475,6 +481,16 @@ export default function AvailablePositionsPage() {
   const [confirmState, setConfirmState] = useState(null);
 
   const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    if (!globalSearchPosition) return;
+    setSearch(globalSearchPosition);
+    setStatusFilter("All");
+    setDepartmentFilter("All");
+    setAccountFilter("All");
+    setLocationFilter("All");
+    setCurrentPage(1);
+  }, [location.key, globalSearchPosition]);
 
   const [statusModal, setStatusModal] = useState({
     open: false,
@@ -624,6 +640,7 @@ export default function AvailablePositionsPage() {
 
   const refreshPositions = useCallback(
     async ({ showPageLoading = true } = {}) => {
+      const requestSequence = ++positionLoadSequence.current;
       if (showPageLoading) {
         setIsLoading(true);
       }
@@ -636,6 +653,7 @@ export default function AvailablePositionsPage() {
           positionsResponse,
           approvedJdResponse,
           approvalRequestsResponse,
+          targetedPositionsResponse,
         ] = await Promise.all([
           getAvailablePositionMeta(),
 
@@ -661,7 +679,11 @@ export default function AvailablePositionsPage() {
             status: "",
             type: "Available Position",
           }),
+          globalSearchLookup
+            ? getAvailablePositions({ page: 1, limit: 15, search: globalSearchLookup })
+            : Promise.resolve({ success: true, data: [] }),
         ]);
+        if (requestSequence !== positionLoadSequence.current) return;
 
         if (!metaResponse?.success) {
           throw new Error(
@@ -689,7 +711,10 @@ export default function AvailablePositionsPage() {
 
         setPositionList(
           mergeAvailablePositionApprovalRequests(
-            positionsResponse.data,
+            [
+              ...(Array.isArray(positionsResponse.data) ? positionsResponse.data : []),
+              ...(targetedPositionsResponse?.success && Array.isArray(targetedPositionsResponse.data) ? targetedPositionsResponse.data : []),
+            ],
 
             approvalRequestsResponse?.success &&
               Array.isArray(approvalRequestsResponse.data)
@@ -698,13 +723,17 @@ export default function AvailablePositionsPage() {
           ),
         );
 
+        if (globalSearchLookup && !targetedPositionsResponse?.success) {
+          setLoadError("The selected position could not be retrieved. Please refresh to retry.");
+        }
+
         setApprovedJdPositions(
           approvedJdResponse?.success && Array.isArray(approvedJdResponse.data)
             ? approvedJdResponse.data
             : [],
         );
       } catch (error) {
-        if (isCancellation(error)) return;
+        if (requestSequence !== positionLoadSequence.current || isCancellation(error)) return;
         console.error("Load available positions error:", error);
 
         const rawMessage = String(error?.message || "");
@@ -739,12 +768,12 @@ export default function AvailablePositionsPage() {
           );
         }
       } finally {
-        if (showPageLoading) {
+        if (requestSequence === positionLoadSequence.current) {
           setIsLoading(false);
         }
       }
     },
-    [],
+    [globalSearchLookup],
   );
 
   useEffect(() => {

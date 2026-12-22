@@ -7,6 +7,8 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import Header from "@/components/layout/Header";
+import { captureManilaRefreshTime } from "@/lib/utils/time/hrisManilaClock";
+import { useHrisRefreshTime } from "@/hooks/useHrisManilaClock";
 import { PageHeaderHero } from "@/components/ui";
 import {
   QDSDashboardStats,
@@ -31,7 +33,7 @@ import {
 } from "@/lib/utils/journey/hrisRoleAdapter";
 
 function formatLastUpdated(date) {
-  if (!date) return "Just now";
+  if (!date) return "Not yet synchronized";
   try {
     return formatHrisDateLocalized(date, "en-PH", {
       hour: "numeric",
@@ -41,7 +43,7 @@ function formatLastUpdated(date) {
       day: "numeric",
     });
   } catch (_e) {
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return "Unavailable";
   }
 }
 
@@ -65,7 +67,9 @@ export default function QDSDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [dashboardData, setDashboardData] = useState(null);
-  const [lastRefreshed, setLastRefreshed] = useState(null);
+  const [lastRefreshStamp, setLastRefreshStamp] = useState(null);
+  const [usingFallback, setUsingFallback] = useState(false);
+  const lastRefreshed = useHrisRefreshTime(lastRefreshStamp);
   const [selectedTrainer, setSelectedTrainer] = useState("All");
 
   const [showNewRequestModal, setShowNewRequestModal] = useState(false);
@@ -80,15 +84,19 @@ export default function QDSDashboardPage() {
       const response = await getQdsDashboardBootstrap({ forceRefresh });
       if (response?.data) {
         setDashboardData(response.data);
+        setUsingFallback(response.isFallback === true);
+        setLastRefreshStamp(response.isFallback ? null : captureManilaRefreshTime());
       } else {
         const fallback = buildFallbackQdsBootstrap();
         setDashboardData(fallback.data);
+        setUsingFallback(true);
+        setLastRefreshStamp(null);
       }
-      setLastRefreshed(new Date());
     } catch (_err) {
       const fallback = buildFallbackQdsBootstrap();
       setDashboardData(fallback.data);
-      setLastRefreshed(new Date());
+      setUsingFallback(true);
+      setLastRefreshStamp(null);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -144,7 +152,7 @@ export default function QDSDashboardPage() {
                   onClick={handleRefreshClick}
                   disabled={refreshing || loading}
                   className="sibs-btn-secondary gap-1.5 cursor-pointer disabled:opacity-60"
-                  title={`Last updated: ${formatLastUpdated(lastRefreshed)}`}
+                  title={usingFallback ? "Offline sample data — live refresh unavailable" : `Last refreshed (PHT): ${formatLastUpdated(lastRefreshed ? new Date(lastRefreshed) : null)}`}
                 >
                   <RefreshCw
                     size={14}

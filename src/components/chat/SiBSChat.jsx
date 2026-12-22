@@ -2575,28 +2575,26 @@ export default function SiBSChat({
   const currentSibsId = getUserSibsId(user);
   const [requestableHelpdeskCategories, setRequestableHelpdeskCategories] = useState(null);
   const [helpdeskRequestScopeError, setHelpdeskRequestScopeError] = useState("");
-  const helpdeskAccessSibsIdRef = useRef("");
+  const [helpdeskAccessRetry, setHelpdeskAccessRetry] = useState(0);
+  const helpdeskAccessScopeRef = useRef("");
+  const helpdeskScopeKey = currentSibsId ? JSON.stringify([
+    currentSibsId, user?.role, user?.userRole, user?.adminAccess ?? user?.admin_access,
+    user?.tokenType,
+  ]) : "";
 
   useEffect(() => {
-    if (!currentSibsId) {
-      helpdeskAccessSibsIdRef.current = "";
-      setRequestableHelpdeskCategories(null);
-      setHelpdeskSiteOptions([]);
-      setHelpdeskSitePrompt("");
-      setHelpdeskRequestScopeError("");
-      return undefined;
-    }
-    if (helpdeskAccessSibsIdRef.current !== currentSibsId) {
-      helpdeskAccessSibsIdRef.current = currentSibsId;
+    if (helpdeskAccessScopeRef.current !== helpdeskScopeKey) {
+      helpdeskAccessScopeRef.current = helpdeskScopeKey;
       setRequestableHelpdeskCategories(null);
       setHelpdeskSiteOptions([]);
       setHelpdeskSitePrompt("");
       setHelpdeskRequestScopeError("");
     }
-    if (!open) {
-      return undefined;
-    }
+    if (!helpdeskScopeKey || !open) return undefined;
+
     const controller = new AbortController();
+    setRequestableHelpdeskCategories(null);
+    setHelpdeskSiteOptions([]);
     setHelpdeskRequestScopeError("");
     void getChatHelpdeskRequestAccess({ signal: controller.signal })
       .then(({ requestableCategories, requestSiteOptions }) => {
@@ -2605,15 +2603,29 @@ export default function SiBSChat({
         setHelpdeskSiteOptions(requestSiteOptions);
       })
       .catch((error) => {
-        if (controller.signal.aborted || error?.name === "AbortError" || error?.code === "ERR_CANCELED") return;
-        setRequestableHelpdeskCategories([]); // Do not show forbidden request actions.
-        setHelpdeskRequestScopeError(error?.response?.data?.message || error?.message || "Unable to check Helpdesk request permissions.");
+        // Ignore only this effect's cancellation. Other errors (including
+        // cancellation of an invalidated shared read) must leave loading.
+        if (controller.signal.aborted) return;
+        setRequestableHelpdeskCategories([]);
+        setHelpdeskRequestScopeError(
+          error?.code === "ECONNABORTED" || error?.code === "ETIMEDOUT"
+            ? "Helpdesk access is taking longer than expected."
+            : error?.response?.data?.message || error?.message || "Unable to check Helpdesk access.",
+        );
       });
     return () => controller.abort();
-  }, [open, currentSibsId]);
+  }, [open, helpdeskScopeKey, helpdeskAccessRetry]);
+
+  const helpdeskScopePending = helpdeskAccessScopeRef.current !== helpdeskScopeKey ||
+    !Array.isArray(requestableHelpdeskCategories);
   const canRequestHelpdesk = useCallback((category) =>
+    !helpdeskScopePending && !helpdeskRequestScopeError &&
     Array.isArray(requestableHelpdeskCategories) && requestableHelpdeskCategories.includes(category),
-  [requestableHelpdeskCategories]);
+  [helpdeskScopePending, helpdeskRequestScopeError, requestableHelpdeskCategories]);
+  const retryHelpdeskAccess = () => setHelpdeskAccessRetry((value) => value + 1);
+  const listPending = !chat.conversationsLoaded && (!chat.conversationsLoadError || chat.conversationsLoading);
+  const listFailed = !chat.conversationsLoaded && Boolean(chat.conversationsLoadError) && !chat.conversationsLoading;
+  const helpdeskPending = activeCategoryTab === "helpdesk" && helpdeskScopePending;
 
   // Restore persisted state for the authenticated employee
   useEffect(() => {
@@ -5555,7 +5567,7 @@ export default function SiBSChat({
                       }`}
                     >
                       <span>{sub.label}</span>
-                      <span className="text-[9px] opacity-75">({sub.count})</span>
+                      <span className="text-[9px] opacity-75">({chat.conversationsLoaded ? sub.count : "—"})</span>
                     </button>
                   );
                 })}
@@ -5563,13 +5575,16 @@ export default function SiBSChat({
             ) : null}
           </div>
 
-          {helpdeskRequestScopeError ? (
-            <p role="alert" className="mx-3 mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
-              {helpdeskRequestScopeError}
-            </p>
+          {activeCategoryTab === "helpdesk" && helpdeskRequestScopeError ? (
+            <div role="alert" className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+              <span>{helpdeskRequestScopeError}</span>
+              <button type="button" onClick={retryHelpdeskAccess} className="shrink-0 font-bold underline">Retry</button>
+            </div>
           ) : null}
-          {open && activeCategoryTab === "helpdesk" && !requestableHelpdeskCategories ? (
-            <p className="mx-3 mt-2 text-[10px] font-semibold text-sibs-muted">Checking Helpdesk access…</p>
+          {open && helpdeskPending && !listPending && chat.conversations.length > 0 ? (
+            <p role="status" className="mx-3 mt-2 flex items-center justify-center gap-2 text-[10px] font-semibold text-sibs-muted">
+              <Loader2 size={13} className="animate-spin" /> Checking Helpdesk access…
+            </p>
           ) : null}
           {helpdeskStartError ? (
             <div role="alert" className="mx-3 mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
@@ -5578,13 +5593,18 @@ export default function SiBSChat({
           ) : null}
 
           <div className="sibs-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
-            {chat.conversationsLoading && !chat.conversations.length ? (
-              <div className="flex items-center gap-2 px-3 py-2 text-[10px] font-semibold text-sibs-muted">
-                <Loader2 size={13} className="animate-spin" /> Loading conversations…
+            {listPending && !chat.conversations.length ? (
+              <div role="status" className="flex min-h-[180px] flex-col items-center justify-center gap-2 px-4 py-8 text-center text-xs font-semibold text-sibs-muted">
+                <Loader2 size={22} className="animate-spin text-sibs-orange" />
+                Loading conversations…
               </div>
-            ) : null}
-
-            {inboxViewMode === "folders" ? (
+            ) : listFailed && !chat.conversations.length ? (
+              <div role="alert" className="flex min-h-[180px] flex-col items-center justify-center gap-2 px-4 py-8 text-center text-xs text-sibs-muted">
+                <p className="font-bold text-sibs-navy">Unable to load conversations</p>
+                <p>{chat.conversationsLoadError}</p>
+                <button type="button" onClick={() => void chat.refreshConversations()} className="rounded-lg border border-sibs-border px-3 py-1.5 font-bold text-sibs-navy hover:bg-sibs-surface">Retry</button>
+              </div>
+            ) : inboxViewMode === "folders" ? (
               <ChatFolderList
                 folders={chatSidebarFolders}
                 expandedFolders={expandedChatFolders}
@@ -5592,7 +5612,7 @@ export default function SiBSChat({
                 onHelpdeskContact={stableContactHelpdesk}
                 canRequestHelpdesk={canRequestHelpdesk}
                 helpdeskStartingCategory={helpdeskStartingCategory}
-                helpdeskScopePending={!Array.isArray(requestableHelpdeskCategories)}
+                helpdeskScopePending={helpdeskScopePending}
               >
                 {renderFolderConversationRow}
               </ChatFolderList>
@@ -5646,6 +5666,11 @@ export default function SiBSChat({
                       showCategoryBadge: activeCategoryTab === "all",
                     }),
                   )
+                ) : helpdeskPending ? (
+                  <div role="status" className="flex min-h-[180px] flex-col items-center justify-center gap-2 px-4 py-8 text-center text-xs font-semibold text-sibs-muted">
+                    <Loader2 size={22} className="animate-spin text-sibs-orange" />
+                    Checking Helpdesk access…
+                  </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
                     <p className="text-xs font-bold text-sibs-navy">No conversations found</p>
@@ -5665,7 +5690,7 @@ export default function SiBSChat({
               </div>
             )}
 
-            {chatSearchActive && !filteredConversations.length ? (
+            {chatSearchActive && chat.conversationsLoaded && !helpdeskPending && !filteredConversations.length ? (
               <p className="px-3 py-4 text-center text-[11px] font-semibold text-sibs-muted">
                 No matching conversations.
               </p>

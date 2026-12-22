@@ -17,6 +17,7 @@ import PageFallback from '../../components/ui/PageFallback';
 import { SiBSTableLoadingRow } from '../../components/ui/TableSkeleton';
 import CsrFitAssessmentResultModal from '../../components/modals/candidatePipeline/CsrFitAssessmentResultModal';
 import PublicCsrFitAssessmentResultModal from '../../components/modals/publicAssessment/PublicCsrFitAssessmentResultModal';
+import { CefrAssessmentResultDialog } from '../assessment-admin/CefrAssessmentResultDialog';
 // Reuse the same HRIS controls used by Recruitment > Talent Pool.
 import PaginationTable from '../../services/pagination/PaginationTable';
 import StatusFilterTabs from '../../components/ui/StatusFilterTabs';
@@ -27,12 +28,14 @@ const STATUS_STYLES = {
   IN_PROGRESS: 'border-orange-200 bg-orange-50 text-orange-800',
   SUBMITTED: 'border-emerald-200 bg-emerald-50 text-emerald-800',
   VOID: 'border-red-200 bg-red-50 text-red-700',
+  EXPIRED: 'border-amber-200 bg-amber-50 text-amber-800',
 };
 const STATUS_LABELS = {
   INVITED: 'Not started',
   IN_PROGRESS: 'In progress',
   SUBMITTED: 'Submitted',
   VOID: 'Void',
+  EXPIRED: 'Expired',
 };
 const safeScore = (value) => value !== null && value !== undefined && value !== '' &&
   Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100
@@ -233,14 +236,28 @@ const readableTimestamp = (value) => {
 };
 const applicantProgress = (applicant) => {
   const status = applicant?.status;
-  const completed = status === 'SUBMITTED' ? 7 : ['IN_PROGRESS','VOID'].includes(status)
-    ? Math.max(0, Math.min(7, Math.trunc(Number(applicant?.completedModules) || 0))) : 0;
-  const savedModule = Number(applicant?.currentModule);
-  const current = ['IN_PROGRESS','VOID'].includes(status) && Number.isInteger(savedModule)
-    && savedModule >= 1 && savedModule <= 7 ? savedModule : null;
-  return { completed, current, status };
+  const total = Number(applicant?.totalSteps)===8 ? 8 : 7;
+  const savedCompleted = applicant?.completedSteps ?? applicant?.completedModules;
+  const completed = status === 'SUBMITTED' ? total : Math.max(0,Math.min(total,Math.trunc(Number(savedCompleted)||0)));
+  const savedStep = Number(applicant?.currentStep ?? applicant?.currentModule);
+  const current = Number.isInteger(savedStep) && savedStep>=1 && savedStep<=total ? savedStep : null;
+  return {completed,current,status,total};
 };
-
+const cefrStatusLabel={NOT_STARTED:'Not started',IN_PROGRESS:'In progress',SUBMITTED:'Completed',TIMED_OUT:'Time ended',VOID:'Void',EXPIRED:'Expired'};
+function currentStageLabel(applicant){
+  const {completed,current,status,total}=applicantProgress(applicant);
+  if(status==='SUBMITTED') return `${completed} of ${total} completed`;
+  if(applicant.cefr && !applicant.hasCsrAttempt){
+    if(status==='VOID')return 'Voided at Step 1 · CEFR';
+    if(status==='EXPIRED')return 'Expired at Step 1 · CEFR';
+    if(['SUBMITTED','TIMED_OUT'].includes(applicant.cefr.status))return 'Awaiting Step 2 · CSR-Fit';
+    return 'Step 1 · CEFR English Assessment';
+  }
+  if(status==='VOID')return `Voided at ${total===8?'step':'module'} ${current||'—'}`;
+  if(status==='EXPIRED')return 'Assessment expired';
+  if(status==='IN_PROGRESS')return `Step ${current||1} of ${total}`;
+  return 'Not started';
+}
 
 function StatusLabel({ value }) {
   return <span className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-bold ${STATUS_STYLES[value] || STATUS_STYLES.INVITED}`}>
@@ -249,13 +266,23 @@ function StatusLabel({ value }) {
   </span>;
 }
 
-function ProvisionalResults({ row }) {
-  if(row.status==='VOID')return <span className="text-xs font-bold text-red-700">Void · No valid result</span>;
-  if (row.status !== 'SUBMITTED') return <span className="text-[11px] text-sibs-muted">Available after submission</span>;
-  return <div className="grid grid-cols-[auto_auto] gap-x-3 gap-y-1 text-[11px] tabular-nums">
-    <span className="text-sibs-secondary">Cognitive</span><span className="text-right font-extrabold text-sibs-navy">{safeScore(row.results?.cognitive)}</span>
-    <span className="text-sibs-secondary">Behavioral</span><span className="text-right font-extrabold text-sibs-navy">{safeScore(row.results?.behavioral)}</span>
-    <span className="text-sibs-secondary">Computer literacy</span><span className="text-right font-extrabold text-sibs-navy">{safeScore(row.results?.computerLiteracy)}</span>
+function ProvisionalResults({row,onCefrDetails}) {
+  const cefr=row.cefr;
+  const cefrText=cefr?.percentage!=null
+    ? `CEFR: ${cefr.score??'—'}/${cefr.total||100} · ${safeScore(cefr.percentage)}`
+    : cefr ? `CEFR: ${cefrStatusLabel[cefr.status]||cefr.status}${cefr.answered!=null?` · ${cefr.answered}/${cefr.total||100} answered`:''}` : '';
+  return <div className="space-y-1.5">
+    {cefr && (row.hasCsrAttempt ? <button type="button" onClick={event=>{event.stopPropagation();onCefrDetails(cefr.id);}}
+      onKeyDown={event=>event.stopPropagation()} className="text-left text-[11px] font-extrabold text-sibs-navy hover:text-sibs-orange hover:underline"
+      title="Review CEFR assessment results">{cefrText}</button> : <p className="text-[11px] font-extrabold text-sibs-navy">{cefrText}</p>)}
+    {row.status==='VOID' ? <span className="text-xs font-bold text-red-700">{row.hasCsrAttempt&&cefr?'CSR-Fit void · No valid result':'Void · No valid result'}</span>
+      : row.status==='EXPIRED' ? <span className="text-[11px] text-sibs-muted">Assessment expired</span>
+      : row.status!=='SUBMITTED' ? <span className="text-[11px] text-sibs-muted">{cefr?'CSR-Fit results after submission':'Available after submission'}</span>
+      : <div className="grid grid-cols-[auto_auto] gap-x-3 gap-y-1 text-[11px] tabular-nums">
+        <span className="text-sibs-secondary">Cognitive</span><span className="text-right font-extrabold text-sibs-navy">{safeScore(row.results?.cognitive)}</span>
+        <span className="text-sibs-secondary">Behavioral</span><span className="text-right font-extrabold text-sibs-navy">{safeScore(row.results?.behavioral)}</span>
+        <span className="text-sibs-secondary">Computer literacy</span><span className="text-right font-extrabold text-sibs-navy">{safeScore(row.results?.computerLiteracy)}</span>
+      </div>}
   </div>;
 }
 
@@ -327,9 +354,10 @@ function PendingApplicantModal({ applicant, onClose, assessmentApi, portalMode, 
     };
   },[id,statusValue,assessmentApi,portalMode,liveSocket]);
   if (!applicant) return null;
-  const { completed, current, status } = applicantProgress(activity?.voidedAtMs?{...applicant,status:'VOID'}:applicant);
+  const { completed, current, status,total } = applicantProgress(activity?.voidedAtMs?{...applicant,status:'VOID'}:applicant);
+  const journeyNames=total===8?['CEFR English Assessment',...MODULE_NAMES]:MODULE_NAMES;
   const isInProgress = status === 'IN_PROGRESS';
-  const currentTitle = current ? MODULE_NAMES[current - 1] : 'Not started';
+  const currentTitle = current ? journeyNames[current - 1] : 'Not started';
 
   return <ModalShell open={true} onClose={onClose} title="Public Assessment Applicant"
     subtitle={applicant.name || 'Applicant registration'} icon={UserRound}
@@ -361,25 +389,25 @@ function PendingApplicantModal({ applicant, onClose, assessmentApi, portalMode, 
           <div>
             <h4 className="text-sm font-extrabold text-sibs-navy">Assessment progress</h4>
             <p className="mt-1 text-xs text-sibs-secondary">{isInProgress
-              ? `Module ${current ?? '—'} of 7 · ${currentTitle}`
-              : status === 'SUBMITTED' ? 'All seven modules submitted' : status==='VOID'?'Assessment void · No valid result':'Assessment not started'}</p>
+              ? `Step ${current ?? '—'} of ${total} · ${currentTitle}`
+              : status === 'SUBMITTED' ? `All ${total} steps submitted` : status==='VOID'?'Assessment void · No valid result':'Assessment not started'}</p>
           </div>
           <span className="whitespace-nowrap rounded-md bg-sibs-surface px-2.5 py-1 text-xs font-extrabold tabular-nums text-sibs-navy">
-            {completed} of 7 completed
+            {completed} of {total} completed
           </span>
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar"
-          aria-label="Completed assessment modules" aria-valuemin={0} aria-valuemax={7} aria-valuenow={completed}>
+          aria-label="Completed assessment modules" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}>
           <div className="h-full rounded-full bg-sibs-orange transition-[width] duration-300"
-            style={{ width: `${(completed / 7) * 100}%` }}/>
+            style={{ width: `${(completed / total) * 100}%` }}/>
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          {MODULE_NAMES.map((name, index) => {
+          {journeyNames.map((name, index) => {
             const moduleNumber = index + 1;
             const done = moduleNumber <= completed;
             const active = isInProgress && moduleNumber === current;
             const voided = status==='VOID' && moduleNumber===current;
-            const stage = done ? 'Completed' : voided?'Voided here':active ? 'Current module' : 'Not started';
+            const stage = done ? 'Completed' : voided?'Voided here':active ? 'Current step' : 'Not started';
             return <div key={moduleNumber}
               className={`flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2.5 ${voided?'border-red-200 bg-red-50':active ? 'border-orange-200 bg-orange-50/60' : 'border-sibs-border bg-sibs-surface'}`}>
               <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold ${active ? 'bg-sibs-orange text-white' : done ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-sibs-muted'}`}>{moduleNumber}</span>
@@ -414,16 +442,18 @@ export default function PublicAssessmentApplicantsPage({ portalMode = false, onU
   const [error, setError] = useState('');
   const [selectedApplicant, setSelectedApplicant] = useState(null);
   const [assessmentResult, setAssessmentResult] = useState(null);
+  const [cefrDetailId,setCefrDetailId]=useState(null);
   const [resultLoadingId, setResultLoadingId] = useState(null);
   const [resultError, setResultError] = useState('');
   const pageCount = Math.max(1, Math.ceil(total / 20));
-  const [summary, setSummary] = useState({ registered: 0, inProgress: 0, submitted: 0, voided:0 });
+  const [summary, setSummary] = useState({ registered: 0, notStarted:0, inProgress: 0, submitted: 0, voided:0, expired:0 });
   const statusTabs = [
     { value: 'ALL', label: 'All', icon: Users },
-    { value: 'INVITED', label: 'Not started', icon: FileClock },
+    { value: 'INVITED', label: 'Not started', icon: FileClock, count:summary.notStarted },
     { value: 'IN_PROGRESS', label: 'In progress', icon: Clock3, count: summary.inProgress },
     { value: 'SUBMITTED', label: 'Submitted', icon: CheckCircle2, count: summary.submitted },
     { value:'VOID',label:'Void',icon:AlertCircle,count:summary.voided,tone:'danger' },
+    { value:'EXPIRED',label:'Expired',icon:Clock3,count:summary.expired },
   ];
   const requestSequenceRef = useRef(0);
   const debounceRef = useRef(null);
@@ -446,9 +476,11 @@ export default function PublicAssessmentApplicantsPage({ portalMode = false, onU
       setTotal(Number(result.total) || 0);
       if (result.summary) setSummary({
         registered: Number(result.summary.registered) || 0,
+        notStarted: Number(result.summary.notStarted)||0,
         inProgress: Number(result.summary.inProgress) || 0,
         submitted: Number(result.summary.submitted) || 0,
         voided: Number(result.summary.voided)||0,
+        expired: Number(result.summary.expired)||0,
       });
       setError('');
     } catch (cause) {
@@ -512,6 +544,9 @@ export default function PublicAssessmentApplicantsPage({ portalMode = false, onU
   async function openApplicant(applicant) {
     if (!applicant || resultLoadingId !== null) return;
     setResultError('');
+    // CEFR-only records have no CSR-Fit applicant ID. Route to the real CEFR
+    // detail endpoint, never the legacy numeric CSR endpoint.
+    if(applicant.cefr && !applicant.hasCsrAttempt){setCefrDetailId(applicant.cefr.id);return;}
     if (applicant.status !== 'SUBMITTED') {
       setSelectedApplicant(applicant);
       return;
@@ -552,7 +587,7 @@ export default function PublicAssessmentApplicantsPage({ portalMode = false, onU
     <main className={portalMode ? 'w-full px-1 py-1' : 'sibs-dashboard-main-wide'}>
       <div className="mx-auto flex w-full max-w-[1700px] flex-col gap-4 sm:gap-5">
         <PageHeaderHero kicker={portalMode ? 'Assessment Administration' : 'Recruitment Pipeline'} title="Public Assessment"
-          description="Public CSR-Fit registrations, assessment progress, and verified candidate results."
+          description="Review all applicants, Step 1 CEFR results, and Steps 2–8 CSR-Fit progress in one directory."
           actions={<div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => { void load(); }} className="sibs-btn-icon" title="Refresh records" aria-label="Refresh public assessment records">
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
@@ -702,14 +737,13 @@ export default function PublicAssessmentApplicantsPage({ portalMode = false, onU
                       </td>
                       <td className="border-b border-sibs-border px-3 py-2 text-center align-middle 2xl:px-4 2xl:py-2.5">
                         <p className="sibs-text-xs font-semibold text-sibs-secondary">
-                          {applicant.status === 'IN_PROGRESS' ? `Module ${applicant.currentModule || 1} of 7`
-                            : applicant.status === 'SUBMITTED' ? '7 of 7 completed' : applicant.status==='VOID'?`Voided at module ${applicant.currentModule||'—'}`:'Not started'}
+                          {currentStageLabel(applicant)}
                         </p>
-                        {applicant.status==='VOID' && <p className="mt-1 text-[10px] font-bold text-red-700">{applicant.violationCount||5} violations</p>}
-                        {applicant.status === 'IN_PROGRESS' && <p className="mt-1 text-[10px] text-sibs-muted">{applicant.completedModules || 0} completed</p>}
+                        {applicant.status==='VOID' && <p className="mt-1 text-[10px] font-bold text-red-700">{applicant.violationCount??0} violations</p>}
+                        {applicant.status === 'IN_PROGRESS' && <p className="mt-1 text-[10px] text-sibs-muted">{applicant.cefr && !applicant.hasCsrAttempt && applicant.cefr.status==='IN_PROGRESS' ? `${applicant.cefr.answered}/100 CEFR answers` : `${applicantProgress(applicant).completed} of ${applicantProgress(applicant).total} completed`}</p>}
                       </td>
                       <td className="border-b border-sibs-border px-3 py-2 align-middle 2xl:px-4 2xl:py-2.5">
-                        <ProvisionalResults row={applicant}/>
+                        <ProvisionalResults row={applicant} onCefrDetails={setCefrDetailId}/>
                       </td>
                     </tr>)}
                   </tbody>
@@ -736,6 +770,7 @@ export default function PublicAssessmentApplicantsPage({ portalMode = false, onU
         <p className="text-[11px] text-sibs-muted">Assessment scores are provisional and intended for authorized HR review. They do not determine hiring outcomes automatically.</p>
       </div>
     </main>
+    {cefrDetailId!=null&&<CefrAssessmentResultDialog id={cefrDetailId} onClose={()=>setCefrDetailId(null)} onUnauthorized={onUnauthorized} assessmentApi={assessmentApi} portalMode={portalMode}/>}
     <PendingApplicantModal key={selectedApplicant?.id||'none'} applicant={selectedApplicant} onClose={() => setSelectedApplicant(null)} assessmentApi={assessmentApi} portalMode={portalMode} onUnauthorized={onUnauthorized} liveSocket={liveSocket}/>
     {portalMode ?
       <PublicCsrFitAssessmentResultModal open={Boolean(assessmentResult)} data={assessmentResult} onClose={() => setAssessmentResult(null)}/> :
