@@ -7,17 +7,23 @@ import {
 } from "lucide-react";
 import DirectoryAvatarCircle from "@/components/ui/DirectoryAvatarCircle";
 import Header from "@/components/layout/Header";
+import StatusModal from "@/components/modals/StatusModal";
+import SiBSDataLoader from "@/components/ui/SiBSDataLoader";
 import {
-  DataCard, MetricCard, MetricCardSkeleton, MetricGrid, ModalShell,
+  DataCard, DatePicker, MetricCard, MetricCardSkeleton, MetricGrid, ModalShell,
   PageHeaderHero, ResponsiveTableShell, SearchInput, SearchSubmitButton,
   SelectDropdown, TableEmptyRow, TablePagination, TableSkeletonRows,
 } from "@/components/ui";
 import api from "@/lib/axios/api-template";
+import "./statutoryBacklogsRemarks.css";
 
 const ENDPOINT = "/api/employee-statutory-backlogs";
 const PAGE_SIZE = 15;
 const HEADERS = { "X-Statutory-Backlogs-Request": "1" };
 const LABEL_CLASS = "sibs-text-micro font-extrabold tracking-normal text-sibs-navy";
+// Match the default SelectDropdown label and trigger styling for free-text remarks.
+const REMARKS_LABEL_CLASS = "mb-1 block sibs-text-xs font-bold text-sibs-navy";
+const REMARKS_FIELD_CLASS = "w-full min-w-0 rounded-[10px] border border-sibs-border bg-sibs-surface px-3 text-left font-jakarta sibs-text-xs font-bold text-sibs-navy";
 const CATEGORIES = [
   { value: "sss", label: "SSS", summary: "Social Security System" },
   { value: "phic", label: "PhilHealth (PHIC)", summary: "PhilHealth" },
@@ -298,8 +304,9 @@ export default function StatutoryBacklogsPage() {
     }
     saveLock.current = true; setSaving(true); setError(""); setNotice("");
     try {
-      await api.put(`${ENDPOINT}/${encodeURIComponent(selected.sibsId)}/${activeCategory}`,
+      const { data } = await api.put(`${ENDPOINT}/${encodeURIComponent(selected.sibsId)}/${activeCategory}`,
         form, { headers: HEADERS });
+      if (data?.success !== true) throw new Error(data?.message || "The server did not confirm the follow-up update.");
       setSelected(row => ({
         ...row,
         statutes: {
@@ -308,8 +315,8 @@ export default function StatutoryBacklogsPage() {
         },
       }));
       setEditing(false); refresh();
-      setNotice(`${catLabel(activeCategory)} follow-up updated.`);
-      await loadHistory(selected, activeCategory);
+      setNotice(`${catLabel(activeCategory)} follow-up updated successfully.`);
+      void loadHistory(selected, activeCategory);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -365,7 +372,6 @@ export default function StatutoryBacklogsPage() {
             </button>
           </div>}
         />
-        {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p> : null}
         {error && !selected ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
         {result.warnings?.length ? <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
           Some statutory coverage sources are unavailable. Unconfirmed IDs are marked Verification unavailable, not Missing.
@@ -502,8 +508,8 @@ export default function StatutoryBacklogsPage() {
       </div>
     </main>
 
-    <ModalShell open={!!selected} onClose={closeDetails} closeDisabled={saving}
-      autoDetectDirty={false} icon={FileClock} maxWidth="max-w-6xl"
+    <ModalShell open={!!selected} onClose={closeDetails} closeDisabled={saving || !!notice}
+      suspendFocusTrap={!!notice} autoDetectDirty={false} icon={FileClock} maxWidth="max-w-6xl"
       title="Statutory Backlog Details"
       subtitle="Employee statutory coverage, ORUS registration follow-ups and audit history."
       bodyClassName="bg-sibs-surface p-4 sm:p-5 2xl:p-6"
@@ -521,7 +527,15 @@ export default function StatutoryBacklogsPage() {
         </button>
       </>}
     >
-      {selected ? <div className="space-y-4">
+      {saving ? (
+        <div className="flex min-h-[240px] items-center justify-center rounded-2xl border border-sibs-border bg-white">
+          <SiBSDataLoader
+            title="Saving statutory follow-up…"
+            description="Recording the follow-up details and audit history."
+            note="Please keep this window open until saving is complete."
+          />
+        </div>
+      ) : selected ? <div className="space-y-4">
         {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
         <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
           <div className="flex items-center gap-4 rounded-2xl border border-sibs-border bg-white p-5 shadow-xs">
@@ -569,22 +583,42 @@ export default function StatutoryBacklogsPage() {
                 options={followUpStatuses} clearable={false}
                 onChange={value => setForm(old => ({ ...old, applicationStatus: value }))}/>
             </div>
-            <label className="block text-sm font-semibold text-sibs-navy">Submission Date
-              <input type="date" className="sibs-dashboard-input mt-2 h-10 w-full rounded-[10px] px-3"
-                value={form.applicationSubmittedDate || ""}
-                onChange={event => setForm(old => ({ ...old, applicationSubmittedDate: event.target.value }))}/>
-            </label>
-            <label className="block text-sm font-semibold text-sibs-navy">Next Follow-up Date
-              <input type="date" className="sibs-dashboard-input mt-2 h-10 w-full rounded-[10px] px-3"
-                value={form.nextFollowupDate || ""}
-                onChange={event => setForm(old => ({ ...old, nextFollowupDate: event.target.value }))}/>
-            </label>
-            <label className="block text-sm font-semibold text-sibs-navy sm:col-span-2">Requirements / Remarks
-              <textarea className="sibs-dashboard-input mt-2 min-h-28 w-full rounded-[10px] p-3 text-sm"
-                maxLength={1500} value={form.remarks || ""}
+            <DatePicker
+              label="Submission Date"
+              labelClassName={LABEL_CLASS}
+              value={form.applicationSubmittedDate || ""}
+              onChange={value => setForm(old => ({ ...old, applicationSubmittedDate: value }))}
+              disabled={saving}
+              placeholder="Select submission date"
+              required={form.applicationStatus === "submitted"}
+              clearable
+              showToday
+            />
+            <DatePicker
+              label="Next Follow-up Date"
+              labelClassName={LABEL_CLASS}
+              value={form.nextFollowupDate || ""}
+              onChange={value => setForm(old => ({ ...old, nextFollowupDate: value }))}
+              disabled={saving}
+              placeholder="Select next follow-up date"
+              clearable
+              showToday
+            />
+            <div className="min-w-0 sm:col-span-2">
+              <label htmlFor="statutory-follow-up-remarks" className={REMARKS_LABEL_CLASS}>
+                Requirements / Remarks
+              </label>
+              <textarea
+                id="statutory-follow-up-remarks"
+                className={`${REMARKS_FIELD_CLASS} sibs-statutory-remarks block resize-none py-2 outline-none transition-all duration-200 placeholder:text-sibs-muted hover:border-sibs-orange/40 hover:bg-white focus:border-sibs-orange focus:bg-white focus:ring-4 focus:ring-sibs-orange/10 disabled:cursor-not-allowed disabled:opacity-70`}
+                rows={3}
+                maxLength={1500}
+                value={form.remarks || ""}
+                disabled={saving}
                 placeholder="Document pending requirements, application details, or follow-up actions."
-                onChange={event => setForm(old => ({ ...old, remarks: event.target.value }))}/>
-            </label>
+                onChange={event => setForm(old => ({ ...old, remarks: event.target.value }))}
+              />
+            </div>
           </div> : <div className="grid gap-x-6 gap-y-6 pt-5 sm:grid-cols-2 lg:grid-cols-3">
             <Detail icon={FileText} label="Follow-up Status">
               <FollowUpBadge value={currentStatute.applicationStatus} category={activeCategory}/>
@@ -595,11 +629,13 @@ export default function StatutoryBacklogsPage() {
             <Detail icon={Clock3} label="Next Follow-up Date">
               {longDate(currentStatute.nextFollowupDate)}
             </Detail>
-            <div className="sm:col-span-2 lg:col-span-3">
-              <p className="sibs-text-xs text-sibs-muted">Requirements / Remarks</p>
-              <p className="mt-2 whitespace-pre-wrap break-words rounded-xl border border-sibs-border bg-sibs-surface p-3 text-sm text-sibs-navy">
-                {currentStatute.remarks || "No follow-up remarks recorded."}
-              </p>
+            <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+              <p className={REMARKS_LABEL_CLASS}>Requirements / Remarks</p>
+              <div className={`${REMARKS_FIELD_CLASS} flex min-h-8.5 items-center py-1.5 sm:min-h-9 2xl:min-h-10`}>
+                <p className={`min-w-0 whitespace-pre-wrap break-words ${currentStatute.remarks ? "text-sibs-navy" : "text-sibs-muted"}`}>
+                  {currentStatute.remarks || "No follow-up remarks recorded."}
+                </p>
+              </div>
             </div>
           </div>}
         </section>
@@ -637,5 +673,16 @@ export default function StatutoryBacklogsPage() {
         </section>
       </div> : null}
     </ModalShell>
+    <StatusModal
+      open={!!notice}
+      type="success"
+      section="Statutory Backlogs"
+      title="Follow-up Saved Successfully"
+      message={notice}
+      confirmLabel="OK"
+      onClose={() => setNotice("")}
+      onConfirm={() => setNotice("")}
+      initialFocus="dialog"
+    />
   </div>;
 }

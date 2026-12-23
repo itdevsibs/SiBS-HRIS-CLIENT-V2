@@ -29,6 +29,7 @@ export async function getAttendance(
         includeDepartments: options?.includeDepartments ? 1 : 0,
         includeAccounts: options?.includeAccounts ? 1 : 0,
         fast: options?.fast ? 1 : 0,
+        ...(options?.calendar ? { calendar: 1 } : {}),
       },
       withCredentials: true,
       // Allow up to 30 seconds for Attendance requests.

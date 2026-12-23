@@ -162,7 +162,9 @@ export default function DatePicker({
   const [viewDate, setViewDate] = useState(
     selectedDate || minDate || new Date(today.getFullYear(), today.getMonth(), 1),
   );
-  const [yearSearchOpen, setYearSearchOpen] = useState(false);
+  // Navigating the month or year never commits a selected day.
+  const [pickerView, setPickerView] = useState("days");
+  const [yearBackView, setYearBackView] = useState("days");
   const [yearSearch, setYearSearch] = useState("");
 
   const effectiveClearable =
@@ -190,7 +192,7 @@ export default function DatePicker({
   if (open !== prevOpenState) {
     setPrevOpenState(open);
     if (!open) {
-      setYearSearchOpen(false);
+      setPickerView("days");
       setYearSearch("");
     }
   }
@@ -222,7 +224,7 @@ export default function DatePicker({
 
   function closePicker() {
     setOpen(false);
-    setYearSearchOpen(false);
+    setPickerView("days");
     setYearSearch("");
   }
 
@@ -247,8 +249,9 @@ export default function DatePicker({
   }
 
   function openYearSearch() {
+    setYearBackView(pickerView);
     setYearSearch("");
-    setYearSearchOpen(true);
+    setPickerView("years");
 
     window.requestAnimationFrame(() => {
       yearInputRef.current?.focus();
@@ -256,8 +259,32 @@ export default function DatePicker({
   }
 
   function closeYearSearch() {
-    setYearSearchOpen(false);
+    setPickerView(yearBackView);
     setYearSearch("");
+  }
+
+  function openMonthSelection() {
+    setYearSearch("");
+    setPickerView("months");
+  }
+
+  function monthIsInRange(year, month) {
+    const first = new Date(year, month, 1);
+    const last = new Date(year, month + 1, 0);
+    const minKey = minDate ? toDateKey(minDate) : "";
+    const maxKey = maxDate ? toDateKey(maxDate) : "";
+    return (!minKey || toDateKey(last) >= minKey) &&
+      (!maxKey || toDateKey(first) <= maxKey);
+  }
+
+  function selectMonth(month) {
+    const year = viewDate.getFullYear();
+    if (!Number.isInteger(month) || month < 0 || month > 11 ||
+        !monthIsInRange(year, month)) {
+      return;
+    }
+    setViewDate(new Date(year, month, 1));
+    setPickerView("days");
   }
 
   function selectYear(year) {
@@ -271,10 +298,22 @@ export default function DatePicker({
       return;
     }
 
-    setViewDate(
-      (previous) => new Date(nextYear, previous.getMonth(), 1),
-    );
-    closeYearSearch();
+    // Keep the previously viewed month if it is selectable in the new
+    // year. In a partially allowed year, start in its first available month.
+    setViewDate((previous) => {
+      const month = previous.getMonth();
+      if (monthIsInRange(nextYear, month)) {
+        return new Date(nextYear, month, 1);
+      }
+      const firstAvailable = MONTH_LABELS.findIndex((_, index) =>
+        monthIsInRange(nextYear, index),
+      );
+      return firstAvailable < 0
+        ? previous
+        : new Date(nextYear, firstAvailable, 1);
+    });
+    setYearSearch("");
+    setPickerView("months");
   }
 
   function handleYearSearchKeyDown(event) {
@@ -405,7 +444,7 @@ export default function DatePicker({
               minDate ||
               new Date(today.getFullYear(), today.getMonth(), 1),
           );
-          setYearSearchOpen(false);
+          setPickerView("days");
           setYearSearch("");
           setOpen((current) => !current);
         }}
@@ -456,11 +495,11 @@ export default function DatePicker({
       >
         <div className="w-full font-jakarta">
           <div className="flex items-center justify-between border-b border-sibs-border px-4 py-2.5">
-            {yearSearchOpen ? (
+            {pickerView === "years" ? (
               <>
                 <button
                   type="button"
-                  aria-label="Back to calendar"
+                  aria-label={yearBackView === "months" ? "Back to months" : "Back to calendar"}
                   onClick={closeYearSearch}
                   className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sibs-navy transition hover:bg-sibs-cream-light hover:text-sibs-orange focus:outline-none focus:ring-2 focus:ring-sibs-orange/20"
                 >
@@ -501,6 +540,29 @@ export default function DatePicker({
                   Go
                 </button>
               </>
+            ) : pickerView === "months" ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Back to calendar"
+                  onClick={() => setPickerView("days")}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sibs-navy transition hover:bg-sibs-cream-light hover:text-sibs-orange focus:outline-none focus:ring-2 focus:ring-sibs-orange/20"
+                >
+                  <ChevronLeft size={17} />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="Select year"
+                  onClick={openYearSearch}
+                  title="Click to search year"
+                  className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 sibs-text-xs 2xl:sibs-text-sm font-extrabold text-sibs-navy transition hover:bg-sibs-cream-light hover:text-sibs-orange focus:outline-none focus:ring-2 focus:ring-sibs-orange/20"
+                >
+                  {viewDate.getFullYear()}
+                  <ChevronDown size={13} aria-hidden="true" />
+                </button>
+                <span className="w-8 shrink-0" />
+              </>
             ) : (
               <>
                 <button
@@ -513,14 +575,28 @@ export default function DatePicker({
                   <ChevronLeft size={17} />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={openYearSearch}
-                  title="Click to search year"
-                  className="rounded-lg px-3 py-1.5 sibs-text-xs 2xl:sibs-text-sm font-extrabold text-sibs-navy transition hover:bg-sibs-cream-light hover:text-sibs-orange focus:outline-none focus:ring-2 focus:ring-sibs-orange/20"
-                >
-                  {MONTH_LABELS[currentMonthStart.getMonth()]} {currentMonthStart.getFullYear()}
-                </button>
+                <div className="flex min-w-0 items-center justify-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Select month"
+                    onClick={openMonthSelection}
+                    title="Click to select month"
+                    className="inline-flex min-w-0 items-center gap-1 rounded-lg px-1.5 py-1.5 sibs-text-xs 2xl:sibs-text-sm font-extrabold text-sibs-navy transition hover:bg-sibs-cream-light hover:text-sibs-orange focus:outline-none focus:ring-2 focus:ring-sibs-orange/20"
+                  >
+                    <span className="truncate">{MONTH_LABELS[currentMonthStart.getMonth()]}</span>
+                    <ChevronDown size={12} aria-hidden="true" className="shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Select year"
+                    onClick={openYearSearch}
+                    title="Click to search year"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1.5 sibs-text-xs 2xl:sibs-text-sm font-extrabold text-sibs-navy transition hover:bg-sibs-cream-light hover:text-sibs-orange focus:outline-none focus:ring-2 focus:ring-sibs-orange/20"
+                  >
+                    {currentMonthStart.getFullYear()}
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </button>
+                </div>
 
                 <button
                   type="button"
@@ -535,10 +611,10 @@ export default function DatePicker({
             )}
           </div>
 
-          {yearSearchOpen ? (
+          {pickerView === "years" ? (
             <div className="p-3 2xl:p-4">
               <p className="mb-2 sibs-text-micro font-bold text-sibs-muted">
-                Type a year, then select it below or press Enter.
+                Select a year to choose a month, or search by year.
               </p>
 
               {yearOptions.length ? (
@@ -548,6 +624,7 @@ export default function DatePicker({
                       key={year}
                       type="button"
                       onClick={() => selectYear(year)}
+                      aria-pressed={year === viewDate.getFullYear()}
                       className={`flex h-9 items-center justify-center rounded-lg border sibs-text-xs font-extrabold transition focus:outline-none focus:ring-2 focus:ring-sibs-orange/20 ${
                         year === viewDate.getFullYear()
                           ? "border-sibs-orange bg-sibs-cream-subtle text-sibs-orange"
@@ -563,6 +640,36 @@ export default function DatePicker({
                   No year matches your search.
                 </div>
               )}
+            </div>
+          ) : pickerView === "months" ? (
+            <div className="p-3 2xl:p-4">
+              <p className="mb-2 sibs-text-micro font-bold text-sibs-muted">
+                Select a month, then choose the date.
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {MONTH_LABELS.map((monthName, month) => {
+                  const selected = month === viewDate.getMonth();
+                  const unavailable = !monthIsInRange(viewDate.getFullYear(), month);
+                  return (
+                    <button
+                      key={monthName}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={unavailable}
+                      onClick={() => selectMonth(month)}
+                      className={`flex h-9 items-center justify-center rounded-lg border px-1 sibs-text-xs font-extrabold transition focus:outline-none focus:ring-2 focus:ring-sibs-orange/20 ${
+                        unavailable
+                          ? "cursor-not-allowed border-sibs-border bg-sibs-canvas text-sibs-faint opacity-60"
+                          : selected
+                            ? "border-sibs-orange bg-sibs-cream-subtle text-sibs-orange"
+                            : "border-sibs-border bg-white text-sibs-navy hover:border-sibs-orange/40 hover:bg-sibs-cream-light hover:text-sibs-orange"
+                      }`}
+                    >
+                      {monthName}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : (
             <div className="p-3 2xl:p-4">

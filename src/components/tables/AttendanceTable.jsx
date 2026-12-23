@@ -15,8 +15,8 @@ import AttendanceEmployeeDetailsModal from "./AttendanceEmployeeDetailsModal";
 import { getAttendance, getAttendanceCount, getAttendanceOptions } from "../../lib/axios/getAttendance";
 import { getSchedule } from "../../lib/axios/getSchedule";
 import { getLeaves } from "../../lib/axios/getLeaves";
-import { getSelfAttendanceHolidays } from "../../lib/axios/getSelfAttendanceHolidays.js";
-import { attachSelfAttendanceApprovedLeaves, attachSelfAttendanceHolidays, buildSelfAttendanceCalendar, holidayTypeLabel } from "../../lib/utils/attendance/attendanceCalendarRows.js";
+import { getAdminAttendanceHolidayCalendar, getSelfAttendanceHolidays } from "../../lib/axios/getSelfAttendanceHolidays.js";
+import { ATTENDANCE_CALENDAR_MAX_DAYS, ADMIN_ATTENDANCE_CALENDAR_MAX_DAYS, validAttendanceCalendarYear, attachAdminAttendanceHolidays, buildSelfAttendanceCalendar, getAttendanceCalendarDates, holidayTypeLabel, SELF_ATTENDANCE_STATUS_OPTIONS, filterSelfAttendanceCalendar, attendanceDisplayStatus } from "../../lib/utils/attendance/attendanceCalendarRows.js";
 import { socket } from "../../lib/axios/socket";
 import {
   getManilaDisplayNow,
@@ -68,12 +68,15 @@ const ATTENDANCE_LIVE_REFRESH_MS = 5_000;
 const ATTENDANCE_SOCKET_FALLBACK_MS = 15_000;
 const ATTENDANCE_COUNT_REFRESH_MS = 60_000;
 const SELF_ATTENDANCE_POLL_MS = 30_000;
-const MAX_SELF_ATTENDANCE_PAGES = 8;
+const SELF_ATTENDANCE_LONG_RANGE_POLL_MS = 60_000;
+// Personal calendar reads use larger internal pages when supported. Keep
+// the 15-row fallback bound for older endpoints and duplicate trackers.
+const MAX_SELF_ATTENDANCE_PAGES = Math.ceil(ATTENDANCE_CALENDAR_MAX_DAYS / PAGE_LIMIT) * 2;
 
 // Keep historical Attendance requests bounded in the HRIS table itself. This
 // protects against old saved filters and manually manipulated picker values.
 const ATTENDANCE_MIN_DATE = "2011-01-01";
-const ATTENDANCE_MAX_DAYS = 31;
+
 
 function addCalendarDays(dateKey, amount) {
   const date = new Date(`${dateKey}T12:00:00Z`);
@@ -81,24 +84,32 @@ function addCalendarDays(dateKey, amount) {
   return date.toISOString().slice(0, 10);
 }
 
-function validAttendanceDate(dateKey, todayKey) {
+function validAttendanceDate(dateKey, maximumDate) {
   if (typeof dateKey !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
   const parsed = new Date(`${dateKey}T12:00:00Z`);
   return !Number.isNaN(parsed.getTime()) &&
     parsed.toISOString().slice(0, 10) === dateKey &&
-    dateKey >= ATTENDANCE_MIN_DATE && dateKey <= todayKey;
+    dateKey >= ATTENDANCE_MIN_DATE && dateKey <= maximumDate;
 }
 
-function safeAttendanceDateRange(range, fallback, todayKey) {
+function attendanceDateRangeError(range, maximumDate, isEmployee = true) {
   const from = range?.dateFrom;
   const to = range?.dateTo;
-  if (
-    !validAttendanceDate(from, todayKey) ||
-    !validAttendanceDate(to, todayKey) ||
-    to < from ||
-    to > addCalendarDays(from, ATTENDANCE_MAX_DAYS - 1)
-  ) return fallback;
-  return { dateFrom: from, dateTo: to };
+  if (!from || !to) return "Select both From Date and To Date.";
+  if (!validAttendanceDate(from, maximumDate) || !validAttendanceDate(to, maximumDate)) {
+    return "Select valid attendance dates.";
+  }
+  if (to < from) return "To Date must be on or after From Date.";
+  if (isEmployee && !validAttendanceCalendarYear(from, to)) return "Select a date range of up to one year.";
+  if (!isEmployee && to > addCalendarDays(from, ADMIN_ATTENDANCE_CALENDAR_MAX_DAYS - 1)) {
+    return `Select a date range of up to ${ADMIN_ATTENDANCE_CALENDAR_MAX_DAYS} days.`;
+  }
+  return "";
+}
+
+function safeAttendanceDateRange(range, fallback, maximumDate, isEmployee = true) {
+  return attendanceDateRangeError(range, maximumDate, isEmployee)
+    ? fallback : { dateFrom: range.dateFrom, dateTo: range.dateTo };
 }
 
 // Standard semi-monthly payroll periods. The second cutoff ends on the
@@ -117,6 +128,13 @@ function getAttendanceCutoffDateRange(dateKey) {
   return day <= 15
     ? { dateFrom: `${prefix}-01`, dateTo: `${prefix}-15` }
     : { dateFrom: `${prefix}-16`, dateTo: `${prefix}-${String(lastDay).padStart(2, "0")}` };
+}
+
+// Employee self-service can review upcoming holidays and published schedules
+// through the end of the next calendar year, relative to the HRIS clock.
+// The current cutoff remains the default, not the maximum selectable date.
+function getAttendanceSelectionMaxDate(isEmployee, todayKey) {
+  return isEmployee ? `${Number(todayKey.slice(0, 4)) + 1}-12-31` : todayKey;
 }
 
 function getAttendancePageDateRange(isEmployee, date) {
@@ -710,7 +728,7 @@ function AttendanceStatusBadge({ status }) {
           wrap: "border-emerald-200 bg-emerald-50 text-emerald-700",
           dot: "bg-emerald-500",
         }
-      : normalized === "Rejected"
+      : ["rejected", "absent"].includes(normalized.toLowerCase())
         ? {
             wrap: "border-rose-200 bg-rose-50 text-rose-700",
             dot: "bg-rose-500",
@@ -757,15 +775,18 @@ function InlineDateRangeFilter({ visible }) {
 
 // Schedule and leave endpoints already scope employee sessions to the signed-in
 // employee. Read all pages needed for a single bounded calendar interval.
-async function collectSelfAttendanceEvidence(fetchPage, maxPages = 3) {
+async function collectSelfAttendanceEvidence(fetchPage, maxPages = MAX_SELF_ATTENDANCE_PAGES) {
   const records = [];
   for (let index = 1; index <= maxPages; index += 1) {
     const result = await fetchPage(index);
     if (!result?.success || !Array.isArray(result.data)) return null;
     records.push(...result.data);
-    const pages = Number(result.pagination?.totalPages);
-    const hasNext = result.pagination?.hasNextPage === true ||
-      (Number.isFinite(pages) && index < pages);
+    const pagination = result.pagination;
+    const pages = pagination?.totalPages == null ? NaN : Number(pagination.totalPages);
+    if (!pagination || (typeof pagination.hasNextPage !== "boolean" && !Number.isFinite(pages)) ||
+        (pagination.currentPage != null && Number(pagination.currentPage) !== index)) return null;
+    const hasNext = pagination.hasNextPage === true || (Number.isFinite(pages) && index < pages);
+    if (hasNext && !result.data.length) return null;
     if (!hasNext) return records;
   }
   // If the source is unexpectedly longer, don't trust incomplete classifications.
@@ -775,12 +796,12 @@ async function collectSelfAttendanceEvidence(fetchPage, maxPages = 3) {
 function CalendarStatusBadge({ item }) {
   const status = String(item?.gy_tracker_status || "No Record");
   const theme = item?.__attendanceCalendarKind === "holiday_off"
-    ? "border-amber-200 bg-amber-50 text-amber-800"
+    ? (status === "Legal Holiday" ? "border-red-200 bg-red-50 text-red-700" : "border-violet-200 bg-violet-50 text-violet-700")
     : item?.__attendanceCalendarKind === "rest"
     ? "border-blue-200 bg-blue-50 text-blue-700"
     : item?.__attendanceCalendarKind === "leave"
       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-      : item?.__attendanceCalendarKind === "missing"
+      : ["missing", "absent"].includes(item?.__attendanceCalendarKind)
         ? "border-rose-200 bg-rose-50 text-rose-700"
         : "border-slate-200 bg-slate-50 text-slate-600";
   return (
@@ -790,29 +811,63 @@ function CalendarStatusBadge({ item }) {
   );
 }
 
+function HolidayTypeBadge({ holiday }) {
+  return (
+    <span title={holiday.proclamation || undefined} className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+      holiday.type === "LH" ? "border-red-200 bg-red-50 text-red-700"
+        : holiday.type === "SH" ? "border-violet-200 bg-violet-50 text-violet-700"
+          : holiday.type === "PROJECTED_LH" ? "border-amber-200 bg-amber-50 text-amber-700"
+          : "border-slate-200 bg-slate-50 text-slate-600"
+    }`}>
+      <CalendarDays size={11} aria-hidden="true" />{holidayTypeLabel(holiday.type)}
+    </span>
+  );
+}
+
 function AttendanceHolidayDetails({ item }) {
   const holiday = item.__attendanceHoliday;
   if (!holiday) return null;
-  const label = holiday.duty === "off" ? "No duty"
-    : holiday.duty === "duty"
-      ? (item.__attendanceCalendarKind === "rest" ? "Scheduled day off" : "Duty on scheduled workdays")
-      : "Duty not verified";
+  const label = holiday.optionalDuty
+    ? (holiday.dutyEvidence === "worked"
+      ? "No duty required · Worked on holiday"
+      : "No duty · Optional work")
+    : holiday.dutyEvidence === "worked"
+      ? (holiday.defaultDuty === "unverified" ? "Worked · holiday applicability unverified" : "Worked on holiday")
+      : item.__attendanceCalendarKind === "leave" ? "Approved leave"
+      : holiday.duty === "off" ? "No duty"
+      : holiday.duty === "duty"
+        ? (item.__attendanceCalendarKind === "rest" ? "Scheduled day off" : "Duty on scheduled workdays")
+        : holiday.holidays.some(row => row.type === "PROJECTED_LH") ? "Awaiting official proclamation"
+          : "Duty not verified";
   return (
     <div className="mt-1 max-w-[260px] space-y-1 whitespace-normal">
       {holiday.holidays.map(row => (
         <div key={row.id} className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-          <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
-            row.type === "LH" ? "border-amber-200 bg-amber-50 text-amber-800"
-              : "border-violet-200 bg-violet-50 text-violet-700"
-          }`}>
-            <CalendarDays size={11} aria-hidden="true" />{holidayTypeLabel(row.type)}
-          </span>
+          <HolidayTypeBadge holiday={row} />
           <span className="break-words text-[11px] font-semibold leading-snug text-sibs-navy">{row.name}</span>
         </div>
       ))}
       <div className={`text-[10px] font-bold ${
-        holiday.duty === "off" ? "text-amber-700" : holiday.duty === "duty" ? "text-sibs-muted" : "text-rose-600"
+        holiday.dutyEvidence === "worked" ? "text-emerald-700"
+          : holiday.duty === "off" ? "text-sibs-muted" : holiday.duty === "duty" ? "text-sibs-muted" : "text-amber-700"
       }`}>{label}</div>
+    </div>
+  );
+}
+
+function AttendanceHolidayRangeSummary({ rows }) {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  return (
+    <div aria-label="Holidays in the selected date range" className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-sibs-border bg-sibs-surface p-3">
+      <span className="sibs-text-xs font-extrabold text-sibs-navy">Holidays in range</span>
+      {rows.map(row => (
+        <div key={row.id} className="inline-flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-sibs-border bg-white px-2 py-1.5">
+          <span className="sibs-text-xs font-semibold text-sibs-navy">{formatDate(row.date)}</span>
+          <HolidayTypeBadge holiday={row} />
+          <span className="sibs-text-xs text-sibs-navy">{row.name}</span>
+          {row.location !== "Nationwide" ? <span className="text-[10px] text-sibs-muted">{row.location}</span> : null}
+        </div>
+      ))}
     </div>
   );
 }
@@ -865,7 +920,9 @@ function SynchronizedAttendanceTable() {
   const [leaveRetry, setLeaveRetry] = useState(0);
   const [holidayEvidence, setHolidayEvidence] = useState({ key: "", status: "idle", rows: null });
   const [holidayRetry, setHolidayRetry] = useState(0);
-  const [liveState, setLiveState] = useState({ connected: false, syncedAt: null, delayed: false });
+  const [liveState, setLiveState] = useState({ connected: false, syncedAt: null, delayed: false, attendanceObservedAt: null, attendanceEvidenceKey: "" });
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [attendanceSort, setAttendanceSort] = useState("date_asc");
   const [selectedEmployeeAttendance, setSelectedEmployeeAttendance] = useState(null);
 
   const [departmentFilter, setDepartmentFilter] = useState("All");
@@ -910,6 +967,7 @@ function SynchronizedAttendanceTable() {
 
   const [filtersInitialized, setFiltersInitialized] = useState(false);
   const [manualDateRange, setManualDateRange] = useState(false);
+  const [draftAttendanceDateRange, setDraftAttendanceDateRange] = useState(null);
   const [attendanceClock, setAttendanceClock] = useState(getManilaDisplayNow);
   const countCacheRef = useRef(new Map());
   const countCheckedAtRef = useRef(new Map());
@@ -947,9 +1005,9 @@ function SynchronizedAttendanceTable() {
     talentAcquisitionView ||
     financeView;
 
-  const employeeAttendanceView =
+  const employeeAttendanceView = !adminView && (
     String(user?.role || "").trim().toLowerCase() === "employee" ||
-    isEmployeeAttendanceSession(user);
+    isEmployeeAttendanceSession(user));
   // Both admin and self-service Attendance reuse the same employee details modal.
   // The server already limits employee sessions to their own attendance rows.
   const canOpenAttendanceDetails = adminView || employeeAttendanceView;
@@ -960,6 +1018,7 @@ function SynchronizedAttendanceTable() {
   );
 
   const todayDateKey = getAttendanceManilaDateKey(attendanceClock);
+  const maximumAttendanceDate = getAttendanceSelectionMaxDate(employeeAttendanceView, todayDateKey);
   const defaultFrom = initialDateRange.dateFrom;
   const defaultTo = initialDateRange.dateTo;
   const overnightDefault = !employeeAttendanceView && defaultFrom !== defaultTo;
@@ -969,33 +1028,41 @@ function SynchronizedAttendanceTable() {
       dateTo: filterValues?.dateTo || initialDateRange.dateTo,
     },
     initialDateRange,
-    employeeAttendanceView
-      ? getAttendanceCutoffDateRange(todayDateKey).dateTo
-      : todayDateKey,
+    maximumAttendanceDate,
+    employeeAttendanceView,
   );
+  // Only the applied range drives data requests and live refreshes. The
+  // date pickers edit a separate draft until Search is explicitly pressed.
   const { dateFrom, dateTo } = safeDateRange;
+  const datePickerRange = draftAttendanceDateRange ?? safeDateRange;
+  const dateRangeError = attendanceDateRangeError(datePickerRange, maximumAttendanceDate, employeeAttendanceView);
+  const hasUnappliedDates = datePickerRange.dateFrom !== dateFrom || datePickerRange.dateTo !== dateTo;
   const calendarEvidenceKey = [
     String(user?.username || user?.sibs_id || user?.sibsId || ""),
-    dateFrom, dateTo,
+    employeeAttendanceView ? "employee" : "admin", dateFrom, dateTo,
   ].join("|");
   const attendanceRangeKey = [calendarEvidenceKey, search].join("|");
 
   useEffect(() => {
     if (!employeeAttendanceView || !filtersInitialized) return undefined;
     let cancelled = false;
+    let inFlight = false;
     setCalendarEvidence({ key: calendarEvidenceKey, status: "pending", schedules: null });
-    collectSelfAttendanceEvidence(
-      (pageNumber) => getSchedule(pageNumber, "", { dateFrom, dateTo }), 3,
-    ).catch(() => null).then(scheduleRows => {
-      if (!cancelled) {
-        setCalendarEvidence({
-          key: calendarEvidenceKey,
-          status: "ready",
-          schedules: scheduleRows,
+    async function refreshSchedules() {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const scheduleRows = await collectSelfAttendanceEvidence(
+          (pageNumber) => getSchedule(pageNumber, "", { dateFrom, dateTo, calendar: true }), MAX_SELF_ATTENDANCE_PAGES,
+        ).catch(() => null);
+        if (!cancelled) setCalendarEvidence({
+          key: calendarEvidenceKey, status: "ready", schedules: scheduleRows,
         });
-      }
-    });
-    return () => { cancelled = true; };
+      } finally { inFlight = false; }
+    }
+    void refreshSchedules();
+    const timer = window.setInterval(refreshSchedules, 60_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
   }, [employeeAttendanceView, filtersInitialized, calendarEvidenceKey, dateFrom, dateTo]);
 
   // Approved leaves have their own refresh cycle and are not blocked by
@@ -1024,7 +1091,7 @@ function SynchronizedAttendanceTable() {
                 result?.selectedDateFrom !== dateFrom || result?.selectedDateTo !== dateTo ||
                 result?.access?.type !== "employee") return null;
             return result;
-          }, 8,
+          }, MAX_SELF_ATTENDANCE_PAGES,
         );
         if (!cancelled) {
           setLeaveEvidence({ key: calendarEvidenceKey, status: Array.isArray(rows) ? "ready" : "failed", rows });
@@ -1040,10 +1107,10 @@ function SynchronizedAttendanceTable() {
     return () => { cancelled = true; controller.abort(); window.clearInterval(timer); };
   }, [employeeAttendanceView, filtersInitialized, calendarEvidenceKey, dateFrom, dateTo, leaveRetry]);
 
-  // Separate, non-blocking source check. Attendance and schedule requests can
-  // finish even during a Kronos holiday outage. Refresh at the reader's TTL.
+  // Separate, non-blocking source check for both attendance views. Tracker
+  // requests and pagination do not wait for the calendar or site evidence.
   useEffect(() => {
-    if (!employeeAttendanceView || !filtersInitialized) return undefined;
+    if (!filtersInitialized) return undefined;
     let cancelled = false;
     let inFlight = false;
     const controller = new AbortController();
@@ -1052,9 +1119,11 @@ function SynchronizedAttendanceTable() {
       if (cancelled || inFlight) return;
       inFlight = true;
       try {
-        const rows = await getSelfAttendanceHolidays({ dateFrom, dateTo, signal: controller.signal });
+        const result = await (employeeAttendanceView ? getSelfAttendanceHolidays : getAdminAttendanceHolidayCalendar)(
+          { dateFrom, dateTo, signal: controller.signal });
         if (!cancelled) {
-          setHolidayEvidence({ key: calendarEvidenceKey, status: Array.isArray(rows) ? "ready" : "failed", rows });
+          setHolidayEvidence({ key: calendarEvidenceKey, status: result ? "ready" : "failed",
+            rows: result?.rows ?? null, coverage: result?.coverage ?? null });
         }
       } finally {
         inFlight = false;
@@ -1067,12 +1136,8 @@ function SynchronizedAttendanceTable() {
 
   const currentHolidays = holidayEvidence.key === calendarEvidenceKey ? holidayEvidence : null;
   const currentLeaves = leaveEvidence.key === calendarEvidenceKey ? leaveEvidence : null;
-  const attendanceDisplay = useMemo(() => {
-    if (!employeeAttendanceView) return attendance;
-    if (Boolean(search.trim())) return attachSelfAttendanceApprovedLeaves(
-      attachSelfAttendanceHolidays(attendance, currentHolidays?.rows),
-      currentLeaves?.rows, dateFrom, dateTo,
-    );
+  const attendanceCalendarDisplay = useMemo(() => {
+    if (!employeeAttendanceView) return attachAdminAttendanceHolidays(attendance, currentHolidays?.rows);
     // Never classify a missing tracker when the full attendance request has
     // not yet succeeded for this exact period.
     if (completedAttendanceRangeKey !== attendanceRangeKey) return [];
@@ -1085,24 +1150,18 @@ function SynchronizedAttendanceTable() {
       leaveChecked: currentLeaves?.status === "ready" || currentLeaves?.status === "failed",
       scheduleChecked: evidence.status === "ready",
       holidays: currentHolidays?.rows,
+      holidayCoverage: currentHolidays?.coverage,
       holidayChecked: currentHolidays?.status === "ready" || currentHolidays?.status === "failed",
       dateFrom, dateTo, todayKey: todayDateKey,
+      attendanceObservedAt: liveState.attendanceEvidenceKey === attendanceRangeKey && !liveState.delayed
+        ? liveState.attendanceObservedAt : null,
     });
   }, [employeeAttendanceView, search, attendance, calendarEvidence, currentHolidays, currentLeaves,
       completedAttendanceRangeKey, attendanceRangeKey,
-      calendarEvidenceKey, dateFrom, dateTo, todayDateKey]);
-
-  // Employees see the full payroll cutoff, including upcoming days within
-  // the current cutoff. HR/admin date filtering keeps its existing limits.
-  const currentCutoffEnd = employeeAttendanceView
-    ? getAttendanceCutoffDateRange(todayDateKey).dateTo
-    : todayDateKey;
-  // A cutoff is only the initial default. Once a user edits either picker,
-  // dates are independent (subject to the existing 31-day query bound).
-  const maximumToDate = [
-    employeeAttendanceView ? currentCutoffEnd : todayDateKey,
-    addCalendarDays(dateFrom, ATTENDANCE_MAX_DAYS - 1),
-  ].sort()[0];
+      calendarEvidenceKey, dateFrom, dateTo, todayDateKey, liveState.attendanceEvidenceKey, liveState.attendanceObservedAt, liveState.delayed]);
+  const attendanceDisplay = useMemo(() => employeeAttendanceView
+    ? filterSelfAttendanceCalendar(attendanceCalendarDisplay, {status: statusFilter, search, sort: attendanceSort})
+    : attendanceCalendarDisplay, [employeeAttendanceView, attendanceCalendarDisplay, statusFilter, search, attendanceSort]);
 
   useEffect(() => {
     setLoadingRef.current = setLoading;
@@ -1225,6 +1284,12 @@ function SynchronizedAttendanceTable() {
   }
 
   function handleAttendanceSearchSubmit() {
+    if (loading || dateRangeError) return;
+    if (draftAttendanceDateRange) {
+      setManualDateRange(true);
+      if (hasUnappliedDates) setDateRange?.(datePickerRange);
+      setDraftAttendanceDateRange(null);
+    }
     const cleanSearch = String(searchInput || "").trim();
 
     goToPage(1);
@@ -1272,67 +1337,43 @@ function SynchronizedAttendanceTable() {
     handleAttendanceSearchSubmit();
   }
 
-  const hasCustomDateRange = manualDateRange || Boolean(
+  const hasCustomDateRange = hasUnappliedDates || manualDateRange || Boolean(
     (filterValues?.dateFrom && filterValues.dateFrom !== defaultFrom) ||
     (filterValues?.dateTo && filterValues.dateTo !== defaultTo)
   );
 
   const hasActiveFilters = Boolean(
     String(searchInput || "").trim() ||
+    String(search || "").trim() ||
     (departmentFilter && departmentFilter !== "All") ||
     accountFilters.length > 0 ||
-    hasCustomDateRange
+    hasCustomDateRange || (employeeAttendanceView && (statusFilter !== "all" || attendanceSort !== "date_asc"))
   );
 
   function handleAttendanceDateFromChange(value) {
-    if (!value) {
-      setManualDateRange(false);
-      if (dateFrom !== defaultFrom || dateTo !== defaultTo) setDateRange?.(initialDateRange);
-      return;
-    }
-    if (!validAttendanceDate(value, todayDateKey)) return;
-    setManualDateRange(true);
-    const maximumEnd = [
-      employeeAttendanceView ? currentCutoffEnd : todayDateKey,
-      addCalendarDays(value, ATTENDANCE_MAX_DAYS - 1),
-    ].sort()[0];
-    // Preserve To Date whenever it is still within the chosen range.
-    // Only move it when From Date would otherwise create an invalid range.
-    const nextTo = dateTo < value ? value : dateTo > maximumEnd ? maximumEnd : dateTo;
-    if (value !== dateFrom || nextTo !== dateTo) {
-      setDateRange?.({ dateFrom: value, dateTo: nextTo });
-    }
+    if (value && !validAttendanceDate(value, maximumAttendanceDate)) return;
+    setDraftAttendanceDateRange(previous => ({
+      ...(previous ?? safeDateRange), dateFrom: value || "",
+    }));
   }
 
   function handleAttendanceDateToChange(value) {
-    if (!value) {
-      setManualDateRange(false);
-      if (dateFrom !== defaultFrom || dateTo !== defaultTo) setDateRange?.(initialDateRange);
-      return;
-    }
-    if (!validAttendanceDate(value, employeeAttendanceView ? currentCutoffEnd : todayDateKey)) return;
-    setManualDateRange(true);
-    if (employeeAttendanceView) {
-      // To Date is an independent choice. Adjust From Date only when needed
-      // to keep a valid 31-day interval; never snap to a payroll cutoff.
-      const earliestFrom = addCalendarDays(value, -(ATTENDANCE_MAX_DAYS - 1));
-      const nextFrom = value < dateFrom ? value : dateFrom < earliestFrom ? earliestFrom : dateFrom;
-      if (nextFrom !== dateFrom || value !== dateTo) {
-        setDateRange?.({ dateFrom: nextFrom, dateTo: value });
-      }
-      return;
-    }
-    if (value < dateFrom || value > maximumToDate) return;
-    if (value !== dateTo) setDateRange?.({ dateFrom, dateTo: value });
+    if (value && !validAttendanceDate(value, maximumAttendanceDate)) return;
+    setDraftAttendanceDateRange(previous => ({
+      ...(previous ?? safeDateRange), dateTo: value || "",
+    }));
   }
 
   function handleClearAttendanceFilters() {
     // Clearing only a draft must not create a loading state without a request.
     // PaginationContext already clears an applied search when the draft is emptied.
     setSearchInput?.("");
+    setStatusFilter("all");
+    setAttendanceSort("date_asc");
     if (departmentFilter !== "All") setDepartmentFilter("All");
     if (accountFilters.length > 0) setAccountFilters([]);
     if (hasCustomDateRange) {
+      setDraftAttendanceDateRange(null);
       setManualDateRange(false);
       if (dateFrom !== defaultFrom || dateTo !== defaultTo) setDateRange?.(initialDateRange);
     }
@@ -1465,7 +1506,7 @@ function SynchronizedAttendanceTable() {
     let lastFallbackCheck = performance.now();
     let hasConnectedOnce = socket.connected;
     let subscriptionConfirmed = false;
-    setLiveState({ connected: false, syncedAt: null, delayed: false });
+    setLiveState({ connected: false, syncedAt: null, delayed: false, attendanceObservedAt: null, attendanceEvidenceKey: "" });
     const requestId = latestRequestIdRef.current + 1;
     latestRequestIdRef.current = requestId;
 
@@ -1568,21 +1609,25 @@ function SynchronizedAttendanceTable() {
           setLoadError("");
         }
 
-        const calendarQuery = employeeAttendanceView && !String(search || "").trim();
+        const calendarQuery = employeeAttendanceView;
+        // Capture HRIS server time BEFORE the complete tracker read. A read
+        // that started during a shift cannot declare that shift absent.
+        const attendanceObservedAt = getManilaDisplayNow()?.getTime() ?? null;
         const fetchAttendancePage = (pageNumber) => getAttendance(
-          pageNumber, search, currentAccountFilter, {
+          pageNumber, calendarQuery ? "" : search, currentAccountFilter, {
             dateFrom,
             dateTo,
             department: currentDepartment,
             includeDepartments: false,
             includeAccounts: false,
             fast: !employeeAttendanceView,
+            calendar: calendarQuery,
           },
         );
         const result = await fetchAttendancePage(calendarQuery ? 1 : page);
 
         if (!isCurrentRequest()) return;
-        if (!result?.success) {
+        if (!result?.success || (calendarQuery && !Array.isArray(result.data))) {
           setLiveState(previous => ({ ...previous, delayed: true }));
           // Retain the last successful page if a background request fails.
           if (!isBackgroundRefresh) {
@@ -1595,7 +1640,18 @@ function SynchronizedAttendanceTable() {
         if (calendarQuery) {
           // The ordinary API pages tracker rows at 15. Collect the signed-in
           // employee's full period before merging with schedule calendar dates.
-          let hasMore = result.pagination?.hasNextPage === true;
+          const hasNextAttendancePage = (payload, currentPage) => {
+            const paging = payload.pagination;
+            const totalPages = paging?.totalPages == null ? NaN : Number(paging.totalPages);
+            if (!paging || (typeof paging.hasNextPage !== "boolean" && !Number.isFinite(totalPages)) ||
+                (paging.currentPage != null && Number(paging.currentPage) !== currentPage)) {
+              throw new Error("Unable to verify attendance page coverage.");
+            }
+            const hasNext = paging.hasNextPage === true || (Number.isFinite(totalPages) && currentPage < totalPages);
+            if (hasNext && !payload.data.length) throw new Error("Invalid empty continuation attendance page.");
+            return hasNext;
+          };
+          let hasMore = hasNextAttendancePage(result, 1);
           let nextPage = 2;
           while (hasMore && nextPage <= MAX_SELF_ATTENDANCE_PAGES) {
             const extra = await fetchAttendancePage(nextPage);
@@ -1603,14 +1659,17 @@ function SynchronizedAttendanceTable() {
               throw new Error("Unable to retrieve the complete attendance period.");
             }
             nextRows = [...nextRows, ...extra.data];
-            hasMore = extra.pagination?.hasNextPage === true;
+            hasMore = hasNextAttendancePage(extra, nextPage);
             nextPage += 1;
           }
           if (hasMore) throw new Error("Attendance period contains too many records to display completely.");
         }
         if (!isCurrentRequest()) return;
         const syncedAt = getManilaDisplayNow()?.getTime() ?? null;
-        setLiveState(previous => ({ ...previous, syncedAt, delayed: false }));
+        setLiveState(previous => ({ ...previous, syncedAt, delayed: false,
+          attendanceObservedAt: calendarQuery ? attendanceObservedAt : null,
+          attendanceEvidenceKey: calendarQuery ? attendanceRangeKey : "",
+        }));
         // Keep an open detail view in sync with the same authorized tracker row.
         // Do not replace it with a different employee or another day's record.
         setSelectedEmployeeAttendance(previous => {
@@ -1698,7 +1757,7 @@ function SynchronizedAttendanceTable() {
       // Personal attendance is a small, employee-scoped query. Keep it fresh
       // even when the company-wide observer misses a tracker outside its sample.
       const timeout = employeeAttendanceView
-        ? SELF_ATTENDANCE_POLL_MS
+        ? (dateTo > addCalendarDays(dateFrom, ADMIN_ATTENDANCE_CALENDAR_MAX_DAYS - 1) ? SELF_ATTENDANCE_LONG_RANGE_POLL_MS : SELF_ATTENDANCE_POLL_MS)
         : socket.connected && subscriptionConfirmed
           ? ATTENDANCE_SOCKET_FALLBACK_MS
           : ATTENDANCE_LIVE_REFRESH_MS;
@@ -1765,8 +1824,14 @@ function SynchronizedAttendanceTable() {
   }
 
 
-  function renderStatusBadge(status) {
-    return <AttendanceStatusBadge status={status} />;
+  function renderStatusBadge(item) {
+    return item.__attendanceHolidayStatus
+      ? <CalendarStatusBadge item={{...item, gy_tracker_status: item.__attendanceHolidayStatus, __attendanceCalendarKind: "holiday_off"}} />
+      : item.__attendanceAbsenceStatus
+        ? <CalendarStatusBadge item={{...item, gy_tracker_status: "Absent", __attendanceCalendarKind: "absent"}} />
+        : item.__attendanceLeaveStatus
+          ? <CalendarStatusBadge item={{...item, gy_tracker_status: "Approved Leave", __attendanceCalendarKind: "leave"}} />
+          : <AttendanceStatusBadge status={attendanceDisplayStatus(item)} />;
   }
 
   const attendanceRowKeys = useMemo(() => {
@@ -1839,14 +1904,22 @@ function SynchronizedAttendanceTable() {
             className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 sibs-text-xs font-bold">Retry</button>
         </div>
       ) : null}
-      {employeeAttendanceView && currentHolidays?.status === "failed" ? (
+      {currentHolidays?.status === "failed" ? (
         <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
           <div className="flex min-w-0 items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <p className="sibs-text-xs font-semibold">Kronos production holiday information is unavailable. Recorded attendance and approved leave are unchanged.</p>
+            <p className="sibs-text-xs font-semibold">Holiday calendar is unavailable. Recorded attendance and approved leave are unchanged.</p>
           </div>
           <button type="button" onClick={() => setHolidayRetry(value => value + 1)}
             className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 sibs-text-xs font-bold">Retry</button>
+        </div>
+      ) : null}
+      {currentHolidays?.coverage && (!currentHolidays.coverage.kronosAvailable ||
+        currentHolidays.coverage.unsupportedYears.length > 0) ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 sibs-text-xs text-amber-900">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {!currentHolidays.coverage.kronosAvailable ? <span>Special and local holiday coverage from Kronos is unavailable.</span> : null}
+          {currentHolidays.coverage.unsupportedYears.length > 0 ? <span>Government regular holiday calendar not verified for {currentHolidays.coverage.unsupportedYears.join(", ")}.</span> : null}
         </div>
       ) : null}
       <section
@@ -1875,7 +1948,7 @@ function SynchronizedAttendanceTable() {
               Overnight view: includes yesterday and today until 8:00 AM PHT.
             </p>
           )}
-          <div className="mt-3.5 2xl:mt-4 flex flex-col gap-3 overflow-visible xl:flex-row xl:items-end">
+          <div className="mt-3.5 2xl:mt-4 flex flex-col gap-3 overflow-visible xl:flex-row xl:flex-wrap xl:items-end">
             <div className="relative w-full min-w-0 xl:min-w-[180px] xl:flex-[1_1_220px] 2xl:min-w-[280px] 2xl:flex-[1_1_360px]">
               <SearchInput
                 label="Search"
@@ -1934,6 +2007,25 @@ function SynchronizedAttendanceTable() {
               </>
             ) : null}
 
+            {employeeAttendanceView ? (
+              <div className="flex w-full flex-col gap-3 sm:flex-row xl:w-auto xl:flex-none">
+                <div className="w-full xl:w-[155px] 2xl:w-[190px]">
+                  <SelectDropdown label="Status" labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
+                    value={statusFilter} options={SELF_ATTENDANCE_STATUS_OPTIONS} onChange={value => setStatusFilter(value)}
+                    placeholder="All Statuses" clearable={false} disabled={loading} />
+                </div>
+                <div className="w-full xl:w-[150px] 2xl:w-[180px]">
+                  <SelectDropdown label="Sort by" labelClassName="sibs-text-micro font-extrabold tracking-normal text-sibs-navy"
+                    value={attendanceSort} options={[
+                      { value: "date_asc", label: "Date · Oldest first" },
+                      { value: "date_desc", label: "Date · Newest first" },
+                      { value: "status_asc", label: "Status · A–Z" },
+                      { value: "status_desc", label: "Status · Z–A" },
+                    ]} onChange={value => setAttendanceSort(value)} clearable={false} disabled={loading} />
+                </div>
+              </div>
+            ) : null}
+
             {attendanceDateRangeView ? (
               <>
                 <div className="w-full xl:w-[165px] 2xl:w-[195px] xl:flex-none">
@@ -1941,9 +2033,9 @@ function SynchronizedAttendanceTable() {
                     From Date
                   </label>
                   <DatePicker
-                    value={dateFrom || ""}
+                    value={datePickerRange.dateFrom || ""}
                     min={ATTENDANCE_MIN_DATE}
-                    max={todayDateKey}
+                    max={maximumAttendanceDate}
                     onChange={(val) => handleAttendanceDateFromChange(val)}
                     disabled={loading}
                     hideLabel
@@ -1958,9 +2050,9 @@ function SynchronizedAttendanceTable() {
                     To Date
                   </label>
                   <DatePicker
-                    value={dateTo || ""}
-                    min={employeeAttendanceView ? ATTENDANCE_MIN_DATE : (dateFrom || ATTENDANCE_MIN_DATE)}
-                    max={employeeAttendanceView ? currentCutoffEnd : maximumToDate}
+                    value={datePickerRange.dateTo || ""}
+                    min={ATTENDANCE_MIN_DATE}
+                    max={maximumAttendanceDate}
                     onChange={(val) => handleAttendanceDateToChange(val)}
                     disabled={loading}
                     hideLabel
@@ -1971,6 +2063,18 @@ function SynchronizedAttendanceTable() {
                 </div>
               </>
             ) : null}
+
+            <div className="flex w-full min-w-0 items-end xl:w-auto xl:flex-none">
+              <button
+                type="button"
+                onClick={handleAttendanceSearchSubmit}
+                disabled={loading || Boolean(dateRangeError)}
+                className="sibs-btn-primary w-full xl:w-auto"
+              >
+                {loading ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />}
+                Search
+              </button>
+            </div>
 
             {hasActiveFilters ? (
               <div className="flex w-full min-w-0 items-end xl:w-auto xl:flex-none">
@@ -1986,21 +2090,15 @@ function SynchronizedAttendanceTable() {
             ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={handleAttendanceSearchSubmit}
-            className="mt-3 sibs-btn-primary !h-10 w-full text-xs font-extrabold lg:hidden"
-          >
-            {loading ? (
-              <Loader2 size={15} className="animate-spin" />
-            ) : (
-              <Search size={15} />
-            )}
-            Apply Search
-          </button>
+          {dateRangeError ? (
+            <p role="alert" className="mt-2 sibs-text-xs font-semibold text-rose-600">{dateRangeError}</p>
+          ) : hasUnappliedDates ? (
+            <p className="mt-2 sibs-text-xs font-semibold text-sibs-muted">Click Search to apply the selected dates.</p>
+          ) : null}
         </div>
 
         <div className="flex flex-1 flex-col p-3 sm:p-5 2xl:p-6">
+          {!employeeAttendanceView ? <AttendanceHolidayRangeSummary rows={currentHolidays?.rows} /> : null}
           <ResponsiveTableShell
             desktopContent={
               <div className="overflow-hidden rounded-xl border border-sibs-border bg-white">
@@ -2112,7 +2210,7 @@ function SynchronizedAttendanceTable() {
                                 <AttendanceApprovedLeaveDetails item={item} />
                               </td>
                               <td className={`whitespace-nowrap px-3 2xl:px-4 py-2 2xl:py-2.5 sibs-text-xs font-bold ${
-                                kind === "missing" ? "text-rose-600" : kind === "holiday_off" ? "text-amber-700" : "text-sibs-muted"
+                                ["missing", "absent"].includes(kind) ? "text-rose-600" : kind === "holiday_off" ? "text-amber-700" : "text-sibs-muted"
                               }`}>{calendarText}</td>
                               <td className="px-3 2xl:px-4 py-2 2xl:py-2.5 sibs-text-xs text-sibs-muted">{kind === "rest" || kind === "holiday_off" ? "OFF" : "—"}</td>
                               <td className="px-3 2xl:px-4 py-2 2xl:py-2.5 sibs-text-xs text-sibs-muted">{kind === "rest" || kind === "holiday_off" ? "OFF" : "—"}</td>
@@ -2218,11 +2316,13 @@ function SynchronizedAttendanceTable() {
                             </td>
 
                             <td className="whitespace-nowrap px-3 2xl:px-4 py-2 2xl:py-2.5">
-                              <TimeIndicator
+                              {item.__attendanceHolidayStatus ? <span className="sibs-text-xs font-bold text-sibs-muted">NO DUTY</span>
+                                : item.__attendanceAbsenceStatus ? <span className="sibs-text-xs font-bold text-rose-600">ABSENT</span>
+                                : item.__attendanceLeaveStatus ? <span className="sibs-text-xs font-bold text-sibs-muted">LOA</span> : <TimeIndicator
                                 value={loginTime}
                                 label={loginIndicator.label}
                                 tone={loginIndicator.tone}
-                              />
+                              />}
                             </td>
 
                             <td className="whitespace-nowrap px-3 2xl:px-4 py-2 2xl:py-2.5 sibs-text-xs font-extrabold tabular-nums text-sibs-muted">
@@ -2234,11 +2334,11 @@ function SynchronizedAttendanceTable() {
                             </td>
 
                             <td className="whitespace-nowrap px-3 2xl:px-4 py-2 2xl:py-2.5">
-                              <TimeIndicator
+                              {item.__attendanceHolidayStatus || item.__attendanceAbsenceStatus || item.__attendanceLeaveStatus ? <span className="sibs-text-xs text-sibs-muted">—</span> : <TimeIndicator
                                 value={logoutTime}
                                 label={logoutIndicator.label}
                                 tone={logoutIndicator.tone}
-                              />
+                              />}
                             </td>
 
                             <td className="bg-slate-50/60 px-3 2xl:px-4 py-2 2xl:py-2.5 text-center sibs-text-xs font-extrabold tabular-nums text-sibs-navy">
@@ -2258,7 +2358,7 @@ function SynchronizedAttendanceTable() {
                             </td>
 
                             <td className="whitespace-nowrap px-3 2xl:px-4 py-2 2xl:py-2.5 text-center">
-                              {renderStatusBadge(item.gy_tracker_status)}
+                              {renderStatusBadge(item)}
                             </td>
                           </tr>
                         );
@@ -2299,8 +2399,10 @@ function SynchronizedAttendanceTable() {
                             ? "No attendance required (verified rest day)."
                             : item.__attendanceCalendarKind === "leave"
                               ? "Approved leave recorded."
-                              : item.__attendanceCalendarKind === "missing"
-                                ? "No tracker log available for a scheduled day."
+                              : item.__attendanceCalendarKind === "absent"
+                                ? "Scheduled shift completed with no attendance recorded."
+                                : item.__attendanceCalendarKind === "missing"
+                                  ? "No tracker log available for a scheduled day."
                                 : "No attendance log available for this date."}
                         </p>
                       </div>
@@ -2357,7 +2459,7 @@ function SynchronizedAttendanceTable() {
                             </div>
                           ) : null
                         }
-                        badge={renderStatusBadge(item.gy_tracker_status)}
+                        badge={renderStatusBadge(item)}
                       />
                       <AttendanceHolidayDetails item={item} />
                       <AttendanceApprovedLeaveDetails item={item} />
@@ -2385,13 +2487,13 @@ function SynchronizedAttendanceTable() {
                       <DataCard.Metrics cols={4}>
                         <DataCard.MetricItem
                           label="Login"
-                          value={loginTime}
-                          tone={loginIndicator.tone === "danger" ? "amber" : "emerald"}
+                          value={item.__attendanceHolidayStatus ? "NO DUTY" : item.__attendanceAbsenceStatus ? "ABSENT" : item.__attendanceLeaveStatus ? "LOA" : loginTime}
+                          tone={item.__attendanceAbsenceStatus ? "amber" : item.__attendanceHolidayStatus || item.__attendanceLeaveStatus ? "dim" : loginIndicator.tone === "danger" ? "amber" : "emerald"}
                         />
                         <DataCard.MetricItem
                           label="Logout"
-                          value={logoutTime}
-                          tone={logoutIndicator.tone === "warning" ? "amber" : "emerald"}
+                          value={item.__attendanceAbsenceStatus || item.__attendanceLeaveStatus || item.__attendanceHolidayStatus ? "—" : logoutTime}
+                          tone={item.__attendanceAbsenceStatus || item.__attendanceLeaveStatus || item.__attendanceHolidayStatus ? "dim" : logoutIndicator.tone === "warning" ? "amber" : "emerald"}
                         />
                         <DataCard.MetricItem
                           label="WH"
@@ -2420,10 +2522,17 @@ function SynchronizedAttendanceTable() {
         />
 
           <div className="mt-auto pt-5">
-            {employeeAttendanceView && !String(search || "").trim() ? (
+            {currentHolidays?.coverage?.projectedYears?.length > 0 ? (
+              <p className="mb-2 text-xs text-sibs-muted">
+                Recurring regular holiday dates for {currentHolidays.coverage.projectedYears.join(", ")} are projected until officially proclaimed. Eid dates are added only when available.
+              </p>
+            ) : null}
+            {employeeAttendanceView ? (
               <p className="text-xs font-semibold text-sibs-muted">
-                Showing all {attendanceDisplay.length} calendar dates in the selected range.
-                Schedule-dependent statuses are shown only when verified.
+                {statusFilter !== "all" || String(search || "").trim()
+                  ? `Showing ${attendanceDisplay.length} matching attendance records in the selected range.`
+                  : `Showing all ${completedAttendanceRangeKey === attendanceRangeKey ? getAttendanceCalendarDates(dateFrom, dateTo).length : 0} calendar dates in the selected range.`}
+                {" "}Schedule-dependent statuses are shown only when verified.
               </p>
             ) : (
               <TablePagination

@@ -1,0 +1,8 @@
+/* The dropdown-styled remarks field already provides a focus border and halo.
+   Suppress only its redundant global outline; keyboard focus remains visible. */
+@layer base {
+  textarea.sibs-statutory-remarks:focus-visible {
+    outline: none !important;
+    outline-offset: 0 !important;
+  }
+}
