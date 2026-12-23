@@ -18,6 +18,7 @@ export async function getSchedule(page = 1, search = "", options = {}) {
       params: {
         page,
         search: search || "",
+        ...(options?.calendar ? { calendar: 1 } : {}),
         dateFrom:
           options?.dateFrom || getLocalCalendarDate(defaultDateFrom),
         dateTo: options?.dateTo || getLocalCalendarDate(defaultDateTo),
